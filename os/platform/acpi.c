@@ -1,4 +1,5 @@
 #include "acpi.h"
+#include "vmm.h"
 
 #define ACPI_MAX_TABLE_BYTES (1024U * 1024U)
 #define ACPI_RSDP_V1_SIZE 20U
@@ -81,7 +82,6 @@ struct madt_x2apic {
     uint32_t processor_uid;
 } __attribute__((packed));
 
-static uint64_t hhdm;
 static struct acpi_platform_info platform_info;
 
 static int bytes_equal(const char *a, const char *b, uint32_t length) {
@@ -98,8 +98,8 @@ static int checksum_valid(const void *data, uint32_t length) {
 }
 
 static const void *physical_pointer(uint64_t physical) {
-    if (physical == 0 || physical > UINT64_MAX - hhdm) return 0;
-    return (const void *)(uintptr_t)(hhdm + physical);
+    if (physical == 0) return 0;
+    return (const void *)(uintptr_t)vmm_map_physical(physical);
 }
 
 static const struct acpi_sdt_header *get_table(uint64_t physical) {
@@ -188,7 +188,7 @@ static int scan_root_table(const struct acpi_sdt_header *root,
 }
 
 int acpi_init(uint64_t rsdp_physical_address, uint64_t hhdm_offset) {
-    hhdm = hhdm_offset;
+    (void)hhdm_offset; /* ACPI pages are mapped explicitly through the VMM. */
     platform_info = (struct acpi_platform_info){0};
 
     if (rsdp_physical_address == 0) return -1;
