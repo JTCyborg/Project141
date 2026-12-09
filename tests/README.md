@@ -4,7 +4,7 @@
 - QEMU with SeaBIOS (legacy BIOS path).
 - QEMU with OVMF (UEFI x86-64 path).
 
-Both runs must emit `FRAMEBUFFER_CONSOLE_OK`, `PROJECT141_BOOT_OK`, `PIC_IRQ0_IRQ1_READY` and `PIT_IRQ0_DELIVERED` through emulated COM1. The final marker confirms that PIT IRQ0 reached the CPU after interrupts were enabled. QEMU is stopped by the test timeout because the kernel intentionally continues running.
+Both runs must emit `FRAMEBUFFER_CONSOLE_OK`, `PROJECT141_BOOT_OK`, `PMM_READY`, `PMM_SELFTEST_OK`, `PIC_IRQ0_IRQ1_READY` and `PIT_IRQ0_DELIVERED` through emulated COM1. The final marker confirms that PIT IRQ0 reached the CPU after interrupts were enabled. QEMU is stopped by the test timeout because the kernel intentionally continues running.
 
 ## Manual console check
 
@@ -12,7 +12,7 @@ In a QEMU GTK window with a PS/2-compatible keyboard, verify `HELP`, `INFO`, `CL
 
 ## Current validation limits
 
-The automated boot test does not yet validate PMM/VMM, physical hardware, APIC/IOAPIC, SMP, storage, networking or installation. New memory-management milestones must add allocator-specific host/unit tests and QEMU checks for alignment, reserved-region exclusion, exhaustion and allocation/free accounting.
+The PMM smoke check validates initialization and two-page allocate/free accounting under BIOS and UEFI emulation. It does not yet validate physical-page contents, exhaustion, arbitrary memory-map fuzz cases, VMM mappings, physical hardware, APIC/IOAPIC, SMP, storage, networking or installation. The next VMM milestone must add page-table tests for mapping, unmapping, permissions, translation and page-fault behavior.
 
 ## Required test environments
 
