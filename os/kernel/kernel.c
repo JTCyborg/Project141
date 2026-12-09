@@ -3,6 +3,7 @@
 #include "pmm.h"
 #include "vmm.h"
 #include "heap.h"
+#include "acpi.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -268,6 +269,13 @@ static volatile struct limine_memmap_request memmap_request = {
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = {
     .id = LIMINE_HHDM_REQUEST_ID,
+    .revision = 0,
+    .response = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_rsdp_request rsdp_request = {
+    .id = LIMINE_RSDP_REQUEST_ID,
     .revision = 0,
     .response = 0
 };
@@ -707,6 +715,27 @@ void _start(void) {
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("VMM_SELFTEST_OK\\n");
+
+    if (hhdm_request.response == 0 || rsdp_request.response == 0 ||
+        acpi_init(rsdp_request.response->address,
+                  hhdm_request.response->offset) != 0 ||
+        !acpi_get_platform_info()->has_madt) {
+        serial_write("ACPI_INIT_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    const struct acpi_platform_info *acpi_info = acpi_get_platform_info();
+    serial_write("ACPI_READY MADT=1 LAPIC=");
+    serial_hex(acpi_info->local_apic_address);
+    serial_write(" CPUS=");
+    serial_hex(acpi_info->processor_count);
+    serial_write(" IOAPICS=");
+    serial_hex(acpi_info->io_apic_count);
+    serial_write(" ISOS=");
+    serial_hex(acpi_info->interrupt_override_count);
+    serial_write(" PIC_COMPAT=");
+    serial_hex(acpi_info->has_legacy_pic);
+    serial_write("\\n");
+    serial_write("ACPI_MADT_READY\\n");
 
     if (heap_init() != 0) {
         serial_write("HEAP_INIT_FAILED\\n");
