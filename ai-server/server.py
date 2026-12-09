@@ -88,11 +88,16 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
         raise ApiError(502, "model_returned_invalid_response") from exc
 
 
-ITERATION_PROMPT = """You are the autonomous software engineer for Project141. Mission: build a bootable bootstrap environment for a blank x86-64 computer (BIOS/UEFI), containing an AI agent that connects to a separately hosted local model; that agent must create, build, test and prepare a complete OS. Do not design a Windows compatibility layer. Windows is only the development host, never infer target hardware from it.
+ITERATION_PROMPT = """You are the implementation engineer for Project141. The mission is a bootable x86-64 BIOS/UEFI bootstrap environment with its own native AI agent. The target agent connects to a separately hosted local model; together they create, build, test and prepare a complete OS. Windows is only the development host.
 
-You receive a bounded workspace manifest containing current text files. Propose a small, concrete implementation increment by returning JSON only:
-{"summary":"...","files":[{"path":"relative/path","content":"complete UTF-8 file content"}],"jobs":["python-tests","wsl-build"]}
-Files are complete replacements, not diffs. Return at most 5 files and 160 KiB total. Do not return binary files, shell commands, executable scripts intended to run outside the allow-listed jobs, secrets, or physical-disk operations. Do not overwrite the agent worker or gateway. Use only jobs from python-tests and wsl-build. If no safe useful change is possible, return files=[] and jobs=[] with an explanation. Inspect the supplied manifest before proposing edits. The host agent will apply changes in an isolated copy and run only the named allow-listed jobs."""
+You are given the complete contents of a SMALL, SELECTED set of real repository files in the user message. Read their contents; do not claim they are unavailable. The current native agent and target-side network stack do NOT exist yet. The host Python worker is only a development prototype.
+
+THIS ITERATION HAS ONE REQUIRED DELIVERABLE:
+Create exactly one new Markdown file at bootstrap/AGENT-IMPLEMENTATION-PLAN.md. Its contents must be a technically concrete, dependency-ordered engineering plan for implementing the native bootstrap agent, grounded in the supplied architecture and API files. Cover: (1) boot handoff and runtime boundary, (2) freestanding C constraints and memory/console services, (3) target NIC discovery and first supported virtual NIC, (4) DHCP, DNS and TCP/IP prerequisites, (5) HTTP transport and production TLS boundary, (6) API v1 session/authentication and reconnect, (7) typed jobs and bounded source/artifact transfer, (8) isolated server-side build/test and failure feedback, (9) persistent checkpoints/recovery, (10) security and physical-disk safety, and (11) QEMU acceptance tests. For every phase specify dependencies, files/modules likely to be added, a testable exit criterion, and what is explicitly out of scope. Do not invent existing implementations or assume unknown physical hardware. Keep it concise but useful.
+
+Return JSON only with exactly this shape:
+{"summary":"short description","files":[{"path":"bootstrap/AGENT-IMPLEMENTATION-PLAN.md","content":"complete Markdown text"}],"jobs":["python-tests"]}
+The file is a complete new-file replacement. Return exactly one file, no unrelated edits, no empty files array. Never return shell commands, arbitrary executable actions, credentials, or physical-disk operations. The host worker validates the path, writes only into an isolated copy and runs only allow-listed tests."""
 
 
 def validate_iteration(value: Any) -> dict[str, Any]:
@@ -189,13 +194,13 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
         {"role": "system", "content": ITERATION_PROMPT +
             "\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object. " +
             "The user message contains an explicit file index followed by the complete text of each file. You MUST use those contents. " +
-            "For this iteration, inspect README.md and protocol/AGENT-API-v1.md, then make one small, concrete source or documentation improvement toward the native bootstrap agent and autonomous OS development loop. Prefer a new focused design document under bootstrap/ only if the existing files justify it. Return at least one bounded file replacement and include python-tests when appropriate."},
+            "You must create the exact required file path and content specified in the system task. The supplied user message contains the selected complete source files. Do not refuse by claiming the files cannot be inspected."},
         {"role": "user", "content": user_content},
     ]
     last_error = "unknown"
     last_preview = ""
     for attempt in range(2):
-        payload = {"model": MODEL_NAME, "temperature": 0.0,
+        payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 8192,
             "messages": messages, "response_format": {"type": "json_object"}}
         req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
                                      headers=headers, method="POST")
