@@ -35,7 +35,19 @@ def main():
     if not src.is_dir() or dst==src or src in dst.parents or dst in src.parents or dst.exists():
         raise RuntimeError("source must exist and workspace must be a new separate directory")
     dst.parent.mkdir(parents=True,exist_ok=True)
-    shutil.copytree(src,dst,ignore=shutil.ignore_patterns(".git","__pycache__","*.pyc"))
+    # IDE indexes and caches can be locked by Visual Studio; they are not source.
+    ignored=shutil.ignore_patterns(
+        ".git",".vs",".idea",".pytest_cache","__pycache__",".venv","venv",
+        "node_modules","*.pyc","*.pyo","*.vsidx"
+    )
+    staging=dst.with_name(dst.name+".copying")
+    if staging.exists(): raise RuntimeError(f"unfinished copy exists; remove it first: {staging}")
+    try:
+        shutil.copytree(src,staging,ignore=ignored)
+        os.replace(staging,dst)
+    except Exception:
+        if staging.exists(): shutil.rmtree(staging,ignore_errors=True)
+        raise
     if (dst/"build"/"out").exists(): shutil.rmtree(dst/"build"/"out")
     base=args.server.rstrip("/")
     sidata=request(base+"/v1/sessions",{"device_id":"worker-"+hashlib.sha256(str(dst).encode()).hexdigest()[:16],
