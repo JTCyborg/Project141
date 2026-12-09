@@ -4,12 +4,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ISO="$ROOT/build/out/project141.iso"
 LOG_DIR="$ROOT/build/out/test-logs"
-OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE.fd}"
+OVMF_CODE="${OVMF_CODE:-}"
 
 command -v qemu-system-x86_64 >/dev/null 2>&1 || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
 command -v timeout >/dev/null 2>&1 || { echo "timeout is required" >&2; exit 1; }
 [[ -f "$ISO" ]] || { echo "ISO not found; run make first: $ISO" >&2; exit 1; }
-[[ -f "$OVMF_CODE" ]] || { echo "OVMF firmware not found: $OVMF_CODE" >&2; exit 1; }
+
+if [[ -z "$OVMF_CODE" ]]; then
+    for candidate in \
+        /usr/share/OVMF/OVMF_CODE.fd \
+        /usr/share/OVMF/OVMF_CODE_4M.fd \
+        /usr/share/edk2/ovmf/OVMF_CODE.fd \
+        /usr/share/edk2/x64/OVMF_CODE.fd; do
+        if [[ -f "$candidate" ]]; then
+            OVMF_CODE="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$OVMF_CODE" || ! -f "$OVMF_CODE" ]]; then
+    OVMF_CODE="$(find /usr/share -type f -name 'OVMF_CODE*.fd' -print -quit 2>/dev/null || true)"
+fi
+[[ -n "$OVMF_CODE" && -f "$OVMF_CODE" ]] || {
+    echo "OVMF_CODE firmware image not found. Set OVMF_CODE to its path." >&2
+    exit 1
+}
 
 mkdir -p "$LOG_DIR"
 run_case() {
