@@ -97,6 +97,16 @@ class AgentApiTests(unittest.TestCase):
             fake.server_close()
             thread.join(timeout=2)
 
+    def test_decode_model_object_handles_qwen_wrappers(self):
+        value = server.decode_model_object(
+            '<think>reasoning</think>\n```json\n{"summary":"ok","files":[],"jobs":[]}\n```',
+            "stop")
+        self.assertEqual(value["summary"], "ok")
+
+    def test_decode_model_object_reports_empty_content(self):
+        with self.assertRaisesRegex(server.ApiError, "model_iteration_empty_content"):
+            server.decode_model_object("")
+
     def test_validate_iteration_accepts_bounded_source_file(self):
         value = server.validate_iteration({
             "summary": "Add a small documentation update",
