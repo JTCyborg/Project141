@@ -1,38 +1,41 @@
 # Project141 protocol
 
-This directory defines the versioned contract between the target bootstrap/agent and the remote AI server.
+This directory defines the versioned contract between the target bootstrap/agent
+and the remote AI server.
 
 ## Protocol rules
 
-- Transport: HTTPS with TLS 1.2+; prefer TLS 1.3.
-- Payloads: UTF-8 JSON for control messages; binary artifacts are transferred separately and referenced by digest.
-- Versioning: every request and response includes `protocol_version`.
-- Identity: each enrolled device has a stable device ID and uses short-lived session credentials.
-- Integrity: every artifact manifest includes algorithm, digest, size, media type and signature metadata.
-- Compatibility: clients must reject unsupported major versions and may negotiate compatible minor versions.
-- Safety: model-generated text is never interpreted as an executable command. The agent accepts only schema-validated operation types.
+- Production transport: HTTPS with certificate validation.
+- Payloads: UTF-8 JSON for control messages; binary artifacts are transferred
+  separately and referenced by digest.
+- Versioning: requests and responses identify the protocol version.
+- Identity: stable device ID plus short-lived session credentials.
+- Integrity: artifact manifests include digest, size, media type and signature.
+- Compatibility: clients reject unsupported major versions.
+- Safety: model-generated text is never interpreted as an executable command.
+  The agent accepts only schema-validated operation types.
 
-## Initial message lifecycle
+## Implemented API
 
-1. `hello`: client protocol versions, firmware mode, bootstrap version and supported capabilities.
-2. `inventory`: hardware inventory and non-secret device characteristics.
-3. `session`: server-issued session ID and short-lived credential.
-4. `plan`: declarative proposed actions and artifact references.
-5. `approval`: user authorization bound to the exact plan digest and target device identity.
-6. `artifact`: verified download of immutable content-addressed data.
-7. `result`: operation status, logs and test reports.
+See AGENT-API-v1.md for the initial executable API:
+- GET /v1/health
+- POST /v1/sessions
+- POST /v1/agent/plan
+- POST /v1/agent/report
 
-## Agent operation allow-list (initial)
+The current implementation supports temporary sessions, model-backed planning,
+bounded plan validation and report acknowledgement. Session persistence,
+artifact transfer and native target transport are not implemented yet.
 
-- `collect_inventory`
-- `download_artifact`
-- `verify_artifact`
-- `preview_partition_plan`
-- `write_authorized_image`
-- `verify_written_image`
-- `request_reboot`
-- `upload_diagnostics`
+## Planned message lifecycle
 
-There is intentionally no `run_shell`, `run_script` or arbitrary process execution operation.
+1. Inventory: firmware mode, hardware and supported capabilities.
+2. Session: server-issued session ID and short-lived credential.
+3. Plan: declarative proposed actions and artifact references.
+4. Approval: user authorization bound to exact plan digest and device identity.
+5. Artifact: verified download of immutable content-addressed data.
+6. Result: operation status, bounded logs and test reports.
 
-Detailed JSON schemas will be added before implementing the network client. Any destructive operation must require an authorization object containing the device ID, target-device fingerprint, plan digest, expiry and one-time nonce.
+There is intentionally no arbitrary shell operation. Any destructive operation
+requires an authorization object containing device ID, target-device fingerprint,
+plan digest, expiry and one-time nonce.
