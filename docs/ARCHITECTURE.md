@@ -65,18 +65,19 @@ The OS is developed incrementally. Initial milestones should produce a reproduci
 
 The current `os/kernel` prototype boots the same freestanding x86-64 ELF through the pinned Limine v12.11.3 bridge on legacy BIOS and UEFI. It reports bootloader and firmware identity and the Limine memory map over COM1, and uses the supplied 32-bpp RGB framebuffer when available. The IDT has handlers for CPU exception vectors 0–31 and legacy PIC IRQ vectors 32–33. The 8259 PIC is remapped; only PIT IRQ0 and PS/2 keyboard IRQ1 are unmasked. PIT channel 0 drives a 100 Hz tick counter, while IRQ1 places scan codes into a bounded ring buffer consumed by the kernel loop. A minimal framebuffer command prompt supports HELP, INFO and CLEAR.
 
-These are bring-up and diagnostic facilities only. The kernel does not yet own physical or virtual memory management, does not schedule tasks, and has no user mode, PCI enumeration, storage, filesystem, network stack, USB HID, APIC/IOAPIC or production installer. The keyboard prompt is not the project's main development target.
+The initial PMM lives in `os/memory/pmm.c`. It uses a 2-bit state per 4 KiB frame (reserved/free/allocated), currently tracks physical addresses below 64 GiB, and exposes page allocation/free plus managed/free-page counters. Initialization admits only complete page frames from Limine `USABLE` entries and leaves the first MiB and every other memory-map type reserved. The allocator self-test allocates two distinct aligned frames, frees them and verifies that the free-page count is restored. BIOS and UEFI QEMU smoke tests require both PMM markers.
+
+These are still early bring-up facilities. PMM is single-core and has no locking, VMM integration, ACPI/bootloader-reclaimable memory release or direct physical-page mapping. The kernel does not yet schedule tasks and has no user mode, PCI enumeration, storage, filesystem, network stack, USB HID, APIC/IOAPIC or production installer. The keyboard prompt is only a diagnostic interface, not the project's main development target.
 
 ## 5. Next kernel milestones
 
-1. **PMM:** validate the Limine memory map, reserve the kernel and boot-time regions, and implement page-aligned physical frame allocation/free with accounting.
-2. **VMM:** define page-table helpers, map/unmap virtual pages, enforce permissions and handle page faults safely.
-3. **Kernel heap:** build `kmalloc`/`kfree` on top of virtual memory and physical frames.
-4. **Platform discovery:** parse ACPI tables, enumerate PCI/PCIe devices, then introduce an appropriate interrupt controller (APIC/IOAPIC) and timer abstraction.
-5. **Execution model:** kernel threads, context switching, scheduler, user mode and system calls.
-6. **I/O foundation:** storage drivers, block layer, VFS and filesystem.
-7. **Network and bootstrap agent:** Ethernet and network stack, authenticated remote protocol and constrained local agent.
-8. **Installer and OS services:** signed artifacts, safe partition preview, device-bound authorization, installation, recovery and health reporting.
+1. **VMM (next):** page-table helpers, map/unmap virtual pages, enforce permissions and handle page faults safely; establish a documented mapping contract for PMM frames.
+2. **Kernel heap:** build `kmalloc`/`kfree` on top of virtual memory and physical frames.
+3. **Platform discovery:** parse ACPI tables, enumerate PCI/PCIe devices, then introduce an appropriate interrupt controller (APIC/IOAPIC) and timer abstraction.
+4. **Execution model:** kernel threads, context switching, scheduler, user mode and system calls.
+5. **I/O foundation:** storage drivers, block layer, VFS and filesystem.
+6. **Network and bootstrap agent:** Ethernet and network stack, authenticated remote protocol and constrained local agent.
+7. **Installer and OS services:** signed artifacts, safe partition preview, device-bound authorization, installation, recovery and health reporting.
 
 The immediate implementation target is PMM; the console will receive only maintenance-level changes while it remains useful for diagnostics.
 
