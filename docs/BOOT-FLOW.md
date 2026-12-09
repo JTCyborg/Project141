@@ -1,57 +1,65 @@
-# Boot and installation flow
+# Project141 boot and autonomous OS creation flow
 
-## Current boot prototype
+## Intended end-to-end lifecycle
 
-The first implementation uses upstream Limine v12.11.3 as a temporary bootloader bridge. Limine supports x86-64 and both legacy BIOS and UEFI, and loads the same Project141 ELF kernel using the Limine boot protocol. The repository pins the binary release and verifies its SHA-256 digest before use.
+    POWER_ON
+      -> BIOS_OR_UEFI
+      -> PROJECT141_BOOTSTRAP
+      -> HARDWARE_INVENTORY
+      -> NETWORK_READY
+      -> AGENT_STARTED
+      -> SERVER_SESSION
+      -> MODEL_PLANNING
+      -> SOURCE_PATCH_PROPOSAL
+      -> PATCH_VALIDATION
+      -> ISOLATED_BUILD
+      -> QEMU_TEST
+      -> FAILURE_FEEDBACK_OR_PASS
+      -> SIGNED_ARTIFACT
+      -> TARGET_ARTIFACT_VERIFICATION
+      -> INSTALL_PREVIEW
+      -> USER_APPROVAL_FOR_EXACT_DEVICE
+      -> INSTALL_AND_VERIFY
+      -> FIRST_BOOT_HEALTH_REPORT
 
-- UEFI x86-64: the hybrid ISO includes `EFI/BOOT/BOOTX64.EFI` and an EFI El Torito image.
-- Legacy BIOS: the hybrid ISO includes the BIOS El Torito image and `limine-bios.sys`; the build runs `limine bios-install` on the generated ISO.
-- Kernel: one freestanding ELF64 entry point, with serial diagnostics on COM1.
+The target agent is part of the bootstrap and is not launched by the OS being
+created. The AI model and build orchestration run on a separate local-network
+server. The target initiates the connection.
 
-This is a development bridge. It does not yet implement the final Project141-owned bootstrap, disk installer or remote agent.
+## Current development bridge
 
-## Common kernel handoff
+The current image uses upstream Limine v12.11.3 to exercise x86-64 legacy BIOS
+and UEFI boot paths through one ELF kernel. This is temporary boot infrastructure.
+It does not yet start the native agent or provide target-side networking.
 
-The prototype uses the Limine boot protocol directly to request:
-- bootloader name and version;
-- firmware type;
-- physical memory map.
+The first working integration is host-side: Python reference agent,
+authenticated protocol v1 sessions, a configurable OpenAI-compatible model
+endpoint and validated proposal-only plans. This tests the server contract
+before porting it into the freestanding bootstrap.
 
-The kernel checks the requested base protocol revision, prints the detected firmware and memory map, emits `PROJECT141_BOOT_OK`, and halts safely. The full Project141 boot-info ABI remains a separate versioned contract and will be introduced when the project-owned loader/agent boundary is implemented.
+## Failure and safety behavior
 
-## Installation state machine (planned)
-
-```text
-POWER_ON
-  -> FIRMWARE_BOOT
-  -> BOOTSTRAP_READY
-  -> HARDWARE_INVENTORY
-  -> REMOTE_SESSION
-  -> PLAN_RECEIVED
-  -> PLAN_VALIDATED
-  -> TARGET_PREVIEW
-  -> USER_AUTHORIZATION
-  -> TARGET_REVALIDATED
-  -> INSTALL_STAGED
-  -> INSTALL_WRITTEN
-  -> INSTALL_VERIFIED
-  -> REBOOT_REQUESTED
-  -> OS_FIRST_BOOT
-  -> HEALTH_REPORT
-```
-
-Any failure before authorization returns to diagnostics without writing the target. A failure during installation records the exact completed operations and enters recovery; it must not blindly restart destructive writes.
+- If the network or model server is unavailable, remain in bootstrap diagnostics
+  and allow retry; do not begin destructive installation.
+- Invalid protocol versions, credentials, signatures or schemas fail closed.
+- Model-generated plans and source changes are proposals until validated.
+- Build/test failures are returned to the model with bounded logs and a
+  checkpoint; the development loop must not silently mark them as success.
+- A failed OS first boot returns to the independent bootstrap/recovery path.
+- Disk writes require a user approval token bound to the exact device identity
+  and plan digest. No disk is selected implicitly.
 
 ## Test matrix
 
-| Area | UEFI | BIOS |
-|---|---|---|
-| Boot same x86-64 ELF kernel | Required | Required |
-| Detect firmware type | Required | Required |
-| Read memory map | Required | Required |
-| Serial diagnostic output | Required | Required |
-| Kernel boot marker | Required | Required |
-| Install authorization gate | Planned | Planned |
-| Recovery after interrupted write | Planned | Planned |
+| Capability | Host tests | QEMU | Physical target |
+|---|---|---|---|
+| Agent API session and auth | Required | Later | Later |
+| Local model request/response | Required | Later | Later |
+| BIOS/UEFI bootstrap | N/A | Required | Required |
+| Native agent network | N/A | Required | Required |
+| Patch/build/test loop | Required | Required | Later |
+| Signed artifact verification | Required | Required | Required |
+| Disk authorization and recovery | Required | Required | Required |
 
-QEMU/OVMF validates the initial UEFI path. Legacy BIOS should be tested with QEMU's SeaBIOS. Passing emulation does not prove compatibility with physical firmware.
+Passing host tests does not prove that the booted target can connect to the server.
+Passing QEMU does not prove physical hardware compatibility.
