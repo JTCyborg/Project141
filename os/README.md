@@ -81,3 +81,8 @@ No compatibility or feature claim should be made until implemented and tested.
 ## ACPI platform discovery
 
 The kernel obtains the RSDP from Limine and parses the ACPI root table and MADT. RSDP, root-table and MADT checksums are validated before the topology is accepted. The current report includes the local APIC address, processor records, IOAPIC records, interrupt-source overrides and legacy-PIC compatibility. This is discovery only: APIC/IOAPIC registers are not enabled or modified yet.
+
+
+## PCI device discovery
+
+The kernel now scans PCI configuration space using x86 Configuration Mechanism #1 (CF8/CFC), including multifunction devices across all 256 bus numbers. It reports discovered functions, network-class devices, and the VirtIO network PCI IDs (1AF4:1000 and 1AF4:1041). This milestone is discovery only: it does not yet enable bus mastering, map device BARs, initialize VirtIO queues, or transmit Ethernet frames. The next step is a bounded VirtIO-net PCI transport/queue driver.
