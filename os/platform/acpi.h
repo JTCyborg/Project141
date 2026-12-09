@@ -12,7 +12,7 @@ struct acpi_platform_info {
     uint8_t has_legacy_pic;
 };
 
-int acpi_init(const void *rsdp_address, uint64_t hhdm_offset);
+int acpi_init(uint64_t rsdp_physical_address, uint64_t hhdm_offset);
 const struct acpi_platform_info *acpi_get_platform_info(void);
 
 #endif
