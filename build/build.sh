@@ -34,7 +34,8 @@ if [[ ! -x "$LIMINE_DIR/limine" ]]; then
     exit 1
 fi
 
-mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot"
+mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" \
+         "$BUILD_DIR/iso_root/EFI/BOOT"
 clang --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
   -mno-red-zone -mcmodel=kernel -mno-mmx -mno-sse -mno-sse2 \
@@ -45,19 +46,23 @@ ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
   -T "$ROOT/os/kernel/linker.ld" \
   "$BUILD_DIR/obj/kernel.o" -o "$BUILD_DIR/kernel.elf"
 
-mkdir -p "$BUILD_DIR/iso_root/boot"
 cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
 cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
 
-for asset in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin; do
+for asset in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
     if [[ ! -f "$LIMINE_DIR/$asset" ]]; then
         echo "Required Limine asset missing: $asset" >&2
+        find "$LIMINE_DIR" -maxdepth 3 -type f -print >&2
         exit 1
     fi
-    cp "$LIMINE_DIR/$asset" "$BUILD_DIR/iso_root/$asset"
 done
 
-xorriso -as mkisofs \
+cp "$LIMINE_DIR/limine-bios.sys" "$BUILD_DIR/iso_root/"
+cp "$LIMINE_DIR/limine-bios-cd.bin" "$BUILD_DIR/iso_root/"
+cp "$LIMINE_DIR/limine-uefi-cd.bin" "$BUILD_DIR/iso_root/"
+cp "$LIMINE_DIR/BOOTX64.EFI" "$BUILD_DIR/iso_root/EFI/BOOT/BOOTX64.EFI"
+
+xorriso -as mkisofs -R -r -J -hfsplus -apm-block-size 2048 \
   -b limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
   --efi-boot limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
   --protective-msdos-label "$BUILD_DIR/iso_root" \
