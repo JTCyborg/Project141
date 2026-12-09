@@ -128,6 +128,9 @@ static struct framebuffer_console fb;
 static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
+static uint8_t cursor_visible = 1;
+static uint16_t pit_last_count;
+static uint32_t pit_elapsed_counts;
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
 static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color);
@@ -146,12 +149,47 @@ static uint32_t console_prompt_y(void) {
     return (uint32_t)(fb.height - 82 * fb.scale);
 }
 
+static uint64_t console_cursor_x(void) {
+    return (96 + command_length * 6) * fb.scale;
+}
+
+static void console_draw_cursor(void) {
+    if (!framebuffer_active) return;
+    uint64_t x = console_cursor_x();
+    uint64_t y = console_prompt_y();
+    fb_fill(x, y, 6 * fb.scale, 8 * fb.scale, fb.background);
+    if (cursor_visible) {
+        fb_fill(x, y + 7 * fb.scale, 5 * fb.scale, fb.scale,
+                rgb(95, 210, 160));
+    }
+}
+
 static void console_draw_prompt(void) {
     if (!framebuffer_active) return;
     uint64_t y = console_prompt_y();
     fb_fill(0, y - 5 * fb.scale, fb.width, 25 * fb.scale, fb.background);
     fb_text(24 * fb.scale, y, "PROJECT141>", rgb(95, 210, 160));
     fb_text(96 * fb.scale, y, command_line, fb.foreground);
+    console_draw_cursor();
+}
+
+/* PIT channel 0 runs independently of CPU interrupts at about 1.193 MHz. */
+static uint16_t pit_read_counter0(void) {
+    outb(0x43, 0x00); /* latch channel 0 */
+    uint8_t low = inb(0x40);
+    uint8_t high = inb(0x40);
+    return (uint16_t)(((uint16_t)high << 8) | low);
+}
+
+static void cursor_blink_poll(void) {
+    uint16_t current = pit_read_counter0();
+    pit_elapsed_counts += (uint16_t)(pit_last_count - current);
+    pit_last_count = current;
+    if (pit_elapsed_counts >= 596591) { /* approximately 500 ms */
+        pit_elapsed_counts -= 596591;
+        cursor_visible = !cursor_visible;
+        console_draw_cursor();
+    }
 }
 
 static void console_message(const char *message) {
@@ -420,8 +458,10 @@ void _start(void) {
     serial_write("PROJECT141_BOOT_OK\n");
     serial_write("Kernel milestone 2 framebuffer console active; system halted safely.\n");
 
+    pit_last_count = pit_read_counter0();
     for (;;) {
         keyboard_poll();
+        if (framebuffer_active) cursor_blink_poll();
         __asm__ volatile ("pause");
     }
 }
