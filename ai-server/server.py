@@ -8,11 +8,10 @@ from typing import Any
 
 HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
 PORT = int(os.environ.get("PROJECT141_PORT", "8787"))
-# The user's existing local model host runs Ollama on ai-server:11434.
-# This gateway is intended to run on that same machine, so localhost is correct.
+# Existing Ollama model server is the separate LAN host named "ai-server".
 MODEL_ENDPOINT = os.environ.get(
     "PROJECT141_MODEL_ENDPOINT",
-    "http://127.0.0.1:11434/v1/chat/completions")
+    "http://ai-server:11434/v1/chat/completions")
 MODEL_NAME = os.environ.get("PROJECT141_MODEL_NAME", "qwen3.5:4b")
 MODEL_API_KEY = os.environ.get("PROJECT141_MODEL_API_KEY", "")
 SESSION_TTL = int(os.environ.get("PROJECT141_SESSION_TTL", "3600"))
@@ -133,8 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not_found"})
             return
         self.send_json(200, {"service": "project141-ai-gateway", "api_version": "1",
-                             "model_name": MODEL_NAME,
-                             "model_endpoint": MODEL_ENDPOINT})
+                             "model_name": MODEL_NAME, "model_endpoint": MODEL_ENDPOINT})
 
     def do_POST(self) -> None:
         try:
