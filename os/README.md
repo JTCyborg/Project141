@@ -42,10 +42,23 @@ Implemented in this branch and validated by BIOS/UEFI QEMU smoke tests:
 
 Current limitations: this is an early single-core allocator with no lock, no SMP safety, no page-table mapping API and no reclamation of reserved/reclaimable memory. The self-test validates allocator bookkeeping, not arbitrary physical-memory access.
 
+## Kernel milestone 4: initial virtual memory manager (VMM)
+
+Implemented in this branch and validated by BIOS/UEFI QEMU smoke tests:
+- Limine HHDM request to access physical page-table and frame memory;
+- active CR3/PML4 inspection without replacing the bootloader's current address space;
+- selection of an unused high-half PML4 slot for a kernel-owned virtual region;
+- four-level 4 KiB page-table creation using PMM-allocated frames;
+- map, unmap and virtual-to-physical translation helpers;
+- TLB invalidation with `invlpg` after mapping changes;
+- self-test that maps a frame, writes/reads a 64-bit pattern, checks the physical translation, unmaps and frees the data frame.
+
+Current limitations: only the allocator's own high-half region is accepted; only present and writable mappings are exposed; no user pages, NX/W^X policy, huge pages, page-table-frame reclamation, SMP synchronization or general page-fault recovery. Empty intermediate page tables are retained after unmapping.
+
 ## Next kernel milestones
 
-1. **VMM:** page-table management, virtual mapping/unmapping, permissions and page-fault handling, with an explicit mapping contract for PMM frames.
-2. Kernel heap (`kmalloc`/`kfree`) built on PMM/VMM.
+1. **Kernel heap:** implement aligned allocation/free on PMM/VMM with split/coalesce behavior and robust tests.
+2. Harden VMM permissions, page-table reclamation and page-fault diagnostics.
 3. ACPI parsing, APIC/IOAPIC and PCI/PCIe enumeration.
 4. Kernel threads, context switching, scheduler, user mode and system calls.
 5. Block-device layer, storage drivers, VFS and filesystem.
