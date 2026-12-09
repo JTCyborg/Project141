@@ -21,8 +21,12 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
         stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     if check and result.returncode:
-        message = result.stderr.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(f"git {' '.join(args)} failed: {message}")
+        stdout = result.stdout.decode("utf-8", errors="replace").strip()
+        stderr = result.stderr.decode("utf-8", errors="replace").strip()
+        details = "\\n".join(part for part in (stdout, stderr) if part)
+        if not details:
+            details = "(Git returned no diagnostic text; check hooks, signing, and repository configuration.)"
+        raise RuntimeError(f"git {' '.join(args)} failed (exit {result.returncode}):\\n{details}")
     return result
 
 
@@ -64,10 +68,6 @@ def main() -> int:
     if branch != BRANCH:
         raise RuntimeError(f"Wrong branch '{branch}'. Expected '{BRANCH}'. Nothing was changed.")
 
-    # Never accidentally include unrelated staged work in the AI commit.
-    if git(repo, "diff", "--cached", "--quiet", check=False).returncode:
-        raise RuntimeError("The Git index already contains staged changes. Commit or unstage them first.")
-
     workspace = (args.workspace or newest_workspace(repo)).resolve()
     expected_prefix = repo.name + "-agent-work-"
     if not workspace.is_dir() or not workspace.name.startswith(expected_prefix):
@@ -78,8 +78,37 @@ def main() -> int:
     print(f"Repository: {repo}")
     print(f"Branch:     {branch}")
     print(f"Workspace:  {workspace}")
-    print("Scanning for new or modified text files...")
 
+    # Recover a previous run that copied and staged files but failed at commit.
+    staged_raw = git(repo, "diff", "--cached", "--name-only", "-z").stdout
+    staged_paths = [p.decode("utf-8") for p in staged_raw.split(b"\\0") if p]
+    if staged_paths:
+        recovered: list[str] = []
+        for rel in staged_paths:
+            if not allowed(rel):
+                raise RuntimeError(f"Staged file is outside the AI import allowlist; refusing recovery: {rel}")
+            source = workspace / Path(*PurePosixPath(rel).parts)
+            if not source.is_file() or source.is_symlink():
+                raise RuntimeError(f"Staged file has no matching file in the workspace: {rel}")
+            staged_blob = git(repo, "show", f":{rel}", check=False)
+            if staged_blob.returncode or staged_blob.stdout != source.read_bytes():
+                raise RuntimeError(f"Staged content differs from workspace; refusing recovery: {rel}")
+            recovered.append(rel)
+
+        print("Found files staged by the previous interrupted synchronization:")
+        for rel in recovered:
+            print("  " + rel)
+        answer = input("\\nRetry commit and push these staged AI files? [y/N]: ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("Cancelled. Staged files and workspace were preserved.")
+            return 0
+        git(repo, "commit", "-m", "Import Project141 AI worker changes")
+        git(repo, "push", "origin", BRANCH)
+        print("\\nSuccessfully pushed recovered AI worker changes to GitHub.")
+        print(git(repo, "log", "-1", "--oneline").stdout.decode().strip())
+        return 0
+
+    print("Scanning for new or modified text files...")
     changes: list[tuple[str, Path, bool]] = []
     total = 0
     for source in workspace.rglob("*"):
