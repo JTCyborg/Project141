@@ -130,6 +130,39 @@ def validate_iteration(value: Any) -> dict[str, Any]:
     return {"summary": value["summary"][:4000], "files": checked, "jobs": jobs}
 
 
+def decode_model_object(content: Any, finish_reason: Any = None) -> dict[str, Any]:
+    """Decode JSON from common OpenAI-compatible model response variants."""
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") for part in content if isinstance(part, dict)
+        )
+    if not isinstance(content, str) or not content.strip():
+        raise ApiError(502, "model_iteration_empty_content")
+    text = content.strip()
+    # Some Qwen configurations still wrap JSON in a Markdown fence or think tags.
+    if text.startswith("<think>") and "</think>" in text:
+        text = text.split("</think>", 1)[1].strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\\n".join(lines).strip()
+    decoder = json.JSONDecoder()
+    candidates = [0] + [i for i, char in enumerate(text) if char == "{"]
+    for start in candidates:
+        try:
+            value, _ = decoder.raw_decode(text[start:])
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            return value
+    preview = text[:600].replace("\\n", " ")
+    reason = f"; finish_reason={finish_reason}" if finish_reason is not None else ""
+    raise ApiError(502, "model_iteration_invalid_json" + reason + "; preview=" + preview)
+
+
 def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]]) -> dict[str, Any]:
     payload = {"model": MODEL_NAME, "temperature": 0.1,
         "messages": [
@@ -146,16 +179,20 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     try:
         with urllib.request.urlopen(req, timeout=300) as response:
             raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
-        content = raw["choices"][0]["message"]["content"]
-        if isinstance(content, list):
-            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        return validate_iteration(json.loads(content))
+        choices = raw.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ApiError(502, "model_iteration_missing_choices")
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise ApiError(502, "model_iteration_missing_message")
+        value = decode_model_object(message.get("content"), choices[0].get("finish_reason"))
+        return validate_iteration(value)
     except ApiError:
         raise
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
     except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise ApiError(502, "model_returned_invalid_iteration") from exc
+        raise ApiError(502, "model_iteration_invalid_response: " + str(exc)) from exc
 
 
 class Handler(BaseHTTPRequestHandler):
