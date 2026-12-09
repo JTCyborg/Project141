@@ -1,29 +1,47 @@
 # Build system
 
-Status: planning only; no toolchain or source build has been committed yet.
+## Current prototype
 
-## Initial build spike
+The first boot prototype targets x86-64 and uses the upstream Limine bootloader (pinned to v12.11.3) as a temporary BIOS/UEFI boot bridge. Limine supports x86-64 and both legacy BIOS and UEFI; Project141 supplies its own freestanding ELF kernel and serial diagnostics. The bootloader is not the Project141 kernel and can be replaced as the project matures.
 
-Before implementing the kernel, add a reproducible x86-64 cross-toolchain and emulator workflow. The first spike must produce two minimal bootable images:
+The Limine protocol header is included at `os/kernel/limine.h`; it is 0BSD-licensed and retains its upstream SPDX notice.
 
-- UEFI x86-64 image tested with QEMU + OVMF.
-- Legacy BIOS image tested with QEMU + SeaBIOS.
+## Linux / WSL2 build
 
-Both images should print a unique build ID and a short diagnostic message to a serial console, then halt safely.
+Required packages on Ubuntu:
 
-## Build requirements
+```sh
+sudo apt-get update
+sudo apt-get install -y clang lld make curl xorriso
+```
 
-- Pin compiler, assembler, linker and image tooling versions.
-- Keep host build tools separate from target binaries.
-- Make clean builds reproducible and record tool versions.
-- Generate checksums and a manifest for every bootable artifact.
-- Keep signing keys outside the build workspace and outside model context.
-- Provide one documented command per firmware target and a combined test command.
+From the repository root:
 
-## Candidate implementation sequence
+```sh
+make
+```
 
-1. Select the bootloader implementation strategy and document the decision.
-2. Add a minimal UEFI loader and OVMF test.
-3. Add BIOS stage 1/2 and SeaBIOS test.
-4. Define and test the shared boot-info ABI.
-5. Add the common kernel entry point.
+The script downloads the pinned Limine binary release, verifies its SHA-256 digest, compiles the freestanding kernel and creates a hybrid BIOS/UEFI ISO. Generated files are placed under `build/out/`.
+
+The ISO is suitable for emulator testing. Do not write it to a physical disk as an installation image; there is no installer in this milestone.
+
+## Emulator smoke tests
+
+Install QEMU and OVMF, then run:
+
+```sh
+sudo apt-get install -y qemu-system-x86 ovmf
+bash tests/run-qemu-smoke.sh
+```
+
+The test boots the same ISO under SeaBIOS and OVMF and checks the serial log for `PROJECT141_BOOT_OK`. A timeout is expected because the prototype deliberately halts after reporting its boot state.
+
+## Reproducibility
+
+- Compiler target: `x86_64-elf`.
+- Kernel: freestanding ELF64, no hosted runtime, no red zone, no SIMD.
+- Bootloader release: Limine v12.11.3.
+- Limine binary archive SHA-256: `1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6`.
+- Kernel and ISO hashes are written to `build/out/SHA256SUMS`.
+
+The CI build verifies compilation and ISO creation. Hardware compatibility is not claimed until tested on physical PCs.
