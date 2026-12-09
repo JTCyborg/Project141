@@ -44,11 +44,16 @@ run_case() {
     rm -f "$log"
     set +e
     timeout --kill-after=2s 8s qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
-        -display none -serial "file:$log" -monitor none -no-reboot -no-shutdown "$@"
+        -display none -vga std -serial "file:$log" -monitor none -no-reboot -no-shutdown "$@"
     local status=$?
     set -e
     if [[ $status -ne 0 && $status -ne 124 && $status -ne 137 ]]; then
         echo "$name: QEMU exited unexpectedly with status $status" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "FRAMEBUFFER_CONSOLE_OK" "$log"; then
+        echo "$name: framebuffer console marker not found in serial output" >&2
         cat "$log" >&2 || true
         return 1
     fi
