@@ -16,17 +16,20 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 
 ## Current status
 
-**Milestone 4 prototype — framebuffer console and initial x86-64 exception handling.**
+**Milestone 5 prototype — framebuffer console, CPU exceptions and legacy hardware interrupts.**
 
-- A freestanding ELF64 kernel is compiled with Clang/LLD.
-- The same kernel image is configured to boot through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
-- The kernel reports bootloader identity, firmware mode and the physical memory map through COM1.
-- The kernel requests a Limine 32-bpp RGB framebuffer and displays a built-in text boot screen when a compatible framebuffer is available.
-- COM1 remains active as a parallel diagnostic channel; the kernel emits `FRAMEBUFFER_CONSOLE_OK` when the screen is initialized.\n- The kernel installs an x86-64 IDT for CPU exception vectors 0–31. Fatal exceptions are reported to COM1 with vector, error code, instruction pointer, code segment and flags, then the CPU is halted.
-- Hardware IRQs remain disabled at this stage. The interactive console still polls the legacy PS/2 keyboard controller and uses the PIT channel 0 counter for its blinking underscore cursor. IRQ-driven keyboard and timer support are the next step.\n- Keyboard input is currently a QEMU-oriented prototype. It still requires a manual visual/input check and is not yet a general hardware keyboard driver. The kernel continues polling after the boot marker instead of halting.
-- GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests.
+- A freestanding ELF64 kernel is compiled with Clang/LLD using general-purpose registers only.
+- The same kernel image boots through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
+- Bootloader identity, firmware mode and the physical memory map are reported through COM1.
+- A Limine 32-bpp RGB framebuffer provides the graphical text console; COM1 remains available for diagnostics.
+- The x86-64 IDT handles CPU exception vectors 0–31 and remapped legacy PIC vectors 32–33.
+- The 8259 PIC is remapped to vectors 0x20–0x2F. Only IRQ0 (PIT timer) and IRQ1 (PS/2 keyboard) are unmasked; all other legacy PIC IRQ lines remain masked.
+- PIT channel 0 runs at approximately 100 Hz. Its IRQ increments a kernel tick counter; the framebuffer prompt cursor blinks from that counter.
+- The keyboard IRQ reads scan codes into a bounded 128-byte ring buffer. The main loop translates queued scan codes and handles the existing HELP, INFO and CLEAR commands.
+- The kernel reports `PIT_IRQ0_DELIVERED` after the first timer interrupt. The GUI keyboard path still requires a manual QEMU check using a PS/2-compatible keyboard.
+- GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests, including a check that IRQ0 is actually delivered.
 
-The build is not an installer and must not be written to a target HDD/SSD as an installation image. No remote AI service, disk writer, hardware driver set or production bootstrap has been implemented yet. Emulator success is not a claim of physical-PC compatibility.
+This remains an early kernel prototype. It is not a general hardware keyboard driver: there is no USB HID stack, APIC/IOAPIC support, scheduler, user mode or storage driver. The build is not an installer and must not be written to a target HDD/SSD. No remote AI service or disk writer has been implemented. Emulator success is not a claim of physical-PC compatibility.
 
 ## Build and test
 
