@@ -88,6 +88,7 @@ static void idt_set_gate(uint8_t vector, void (*handler)(void)) {
     idt[vector].reserved = 0;
 }
 
+__attribute__((no_caller_saved_registers))
 static void exception_report(uint64_t vector, uint64_t error,
                              const struct interrupt_frame *frame) {
     __asm__ volatile ("cli");
