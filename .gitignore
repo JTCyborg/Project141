@@ -1,0 +1,6 @@
+build/out/
+build/tools/
+*.o
+*.elf
+*.iso
+*.log
