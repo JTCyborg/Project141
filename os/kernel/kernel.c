@@ -526,12 +526,75 @@ static void network_dhcp_start(void) {
     serial_write("\n");
 }
 
+static void serial_ipv4(const uint8_t *ip) {
+    serial_hex(ip[0]); serial_putc('.');
+    serial_hex(ip[1]); serial_putc('.');
+    serial_hex(ip[2]); serial_putc('.');
+    serial_hex(ip[3]);
+}
+
+/* Validate and report a DHCPOFFER matching our outstanding transaction. */
+static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
+    if (length < 14 + 20 + 8 + 240) return;
+    if (frame[12] != 0x08 || frame[13] != 0x00) return;
+
+    const uint8_t *ip = frame + 14;
+    if ((ip[0] >> 4) != 4 || ip[9] != 17) return;
+    uint32_t ihl = (uint32_t)(ip[0] & 0x0f) * 4;
+    if (ihl < 20 || length < 14 + ihl + 8 + 240) return;
+    uint16_t ip_total = (uint16_t)(((uint16_t)ip[2] << 8) | ip[3]);
+    if (ip_total < ihl + 8 + 240 || ip_total > length - 14) return;
+    if ((((uint16_t)ip[6] << 8) | ip[7]) & 0x1fff) return;
+
+    const uint8_t *udp = ip + ihl;
+    uint16_t src_port = (uint16_t)(((uint16_t)udp[0] << 8) | udp[1]);
+    uint16_t dst_port = (uint16_t)(((uint16_t)udp[2] << 8) | udp[3]);
+    uint16_t udp_length = (uint16_t)(((uint16_t)udp[4] << 8) | udp[5]);
+    if (src_port != 67 || dst_port != 68 ||
+        udp_length < 8 + 240 || udp_length > ip_total - ihl) return;
+
+    const uint8_t *bootp = udp + 8;
+    if (bootp[0] != 2 || bootp[1] != 1 || bootp[2] != 6 ||
+        bootp[4] != 0x14 || bootp[5] != 0x10 ||
+        bootp[6] != 0x00 || bootp[7] != 0x01 ||
+        bootp[236] != 99 || bootp[237] != 130 ||
+        bootp[238] != 83 || bootp[239] != 99) return;
+
+    uint8_t message_type = 0;
+    uint8_t server_id[4] = {0, 0, 0, 0};
+    uint32_t option_pos = 240;
+    uint32_t bootp_length = udp_length - 8;
+    while (option_pos < bootp_length) {
+        uint8_t code = bootp[option_pos++];
+        if (code == 0) continue;
+        if (code == 255) break;
+        if (option_pos >= bootp_length) return;
+        uint8_t option_length = bootp[option_pos++];
+        if (option_length > bootp_length - option_pos) return;
+        if (code == 53 && option_length == 1)
+            message_type = bootp[option_pos];
+        if (code == 54 && option_length == 4) {
+            for (uint32_t i = 0; i < 4; ++i)
+                server_id[i] = bootp[option_pos + i];
+        }
+        option_pos += option_length;
+    }
+
+    if (message_type != 2) return; /* DHCP OFFER */
+    serial_write("DHCP_OFFER_RX address=");
+    serial_ipv4(&bootp[16]);
+    serial_write(" server=");
+    serial_ipv4(server_id);
+    serial_write("\n");
+}
+
 static void network_poll(void) {
     int length = virtio_net_receive(network_rx_buffer,
                                     sizeof(network_rx_buffer));
     if (length <= 0) return;
 
     ++network_rx_packets;
+    network_dhcp_process(network_rx_buffer, (uint32_t)length);
     if (network_rx_packets <= 16) {
         uint16_t ether_type = 0;
         if (length >= 14) {
