@@ -16,7 +16,7 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 
 ## Current status
 
-**Milestone 7 complete — boot diagnostics, CPU exceptions, legacy PIC interrupts, PMM and initial x86-64 VMM page mapping.**
+**Milestone 8 complete — boot diagnostics, CPU exceptions, legacy PIC interrupts, PMM, initial VMM and kernel heap.**
 
 - A freestanding ELF64 kernel is compiled with Clang/LLD using general-purpose registers only.
 - The same kernel image boots through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
@@ -32,7 +32,9 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 - BIOS and UEFI QEMU smoke tests verify PMM initialization and a two-page allocate/free accounting self-test (`PMM_READY`, `PMM_SELFTEST_OK`).
 - The initial VMM uses Limine's HHDM to access page tables, discovers an unused high-half PML4 slot, and supports 4 KiB map, unmap and virtual-to-physical translation operations.
 - BIOS and UEFI smoke tests map a PMM frame into the new virtual region, write/read a test pattern, verify translation, unmap it and release the frame (`VMM_READY`, `VMM_SELFTEST_OK`).
-- The next subsystem is the kernel heap. PMM/VMM remain early single-core infrastructure: there is no SMP locking, user mappings, NX/W^X policy, huge pages, page-table reclamation or full page-fault recovery.
+- A kernel heap (`kmalloc`/`kfree`) now grows by mapping PMM frames through VMM, uses 16-byte aligned first-fit allocation, splits oversized blocks and coalesces adjacent free blocks. The current heap limit is 64 MiB.
+- BIOS and UEFI smoke tests cover allocation alignment, read/write integrity, a 70 KiB allocation that forces heap growth, coalescing, zero/oversized allocation rejection and double-free rejection (`HEAP_READY`, `HEAP_SELFTEST_OK`).
+- Next: harden VMM permissions and page-fault handling, then move to ACPI and PCI device discovery. Memory management remains single-core and does not yet support user mappings, SMP locking, heap shrinking or page-table reclamation.
 
 This remains an early kernel prototype. It is not a general hardware keyboard driver: there is no USB HID stack, APIC/IOAPIC support, scheduler, user mode or storage driver. The build is not an installer and must not be written to a target HDD/SSD. No remote AI service or disk writer has been implemented. Emulator success is not a claim of physical-PC compatibility.
 
