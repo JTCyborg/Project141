@@ -1,96 +1,101 @@
 # Project141
 
-Autonomous x86-64 operating-system development and installation platform.
+Project141 is an autonomous OS creation and deployment environment. A target PC
+boots from Project141 media, starts its built-in agent, connects to a separately
+hosted local AI model, and works with that model to design, write, build and test
+a complete operating system. The finished OS can then be installed on a selected
+disk only after explicit approval.
 
-Project141 starts from an independent bootstrap environment on a target PC, inventories its hardware, connects to a **remote AI server**, receives validated build artifacts and can install a new OS after explicit authorization.
+## Intended system
 
-## Project decisions
+1. Project141 bootstrap/loader starts on a blank computer through BIOS or UEFI.
+2. The built-in target agent inventories hardware, connects to the AI server,
+   exchanges tasks and artifacts, runs approved build/test operations and reports.
+3. The local AI server hosts the model and owns planning, source generation,
+   build orchestration, testing, artifact storage and session history.
+4. The OS is developed iteratively by the agent/model loop, tested in virtual
+   hardware and finally prepared for installation.
+5. The safe installer writes only to the exact disk selected and approved by
+   the user, with authorization bound to device identity and plan digest.
 
-| Item | Decision |
-|---|---|
-| CPU architecture | x86-64 |
-| Firmware | UEFI and legacy BIOS |
-| AI compute | Remote server |
-| Target | PC with blank or user-designated HDD/SSD |
-| Installation policy | Non-destructive until explicit, device-bound approval |
+The target PC does not need to host a large model. The AI server is a separate
+machine on the local network. The target initiates the connection.
 
-## Current status
+## Current development status
 
-**Milestone 9 in progress — boot diagnostics, CPU exceptions, legacy PIC interrupts, PMM, initial VMM, kernel heap and ACPI/MADT discovery.**
+**First end-to-end protocol slice implemented; native boot integration is next.**
 
-- A freestanding ELF64 kernel is compiled with Clang/LLD using general-purpose registers only.
-- The same kernel image boots through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
-- Bootloader identity, firmware mode and the physical memory map are reported through COM1.
-- A Limine 32-bpp RGB framebuffer provides the graphical text console; COM1 remains available for diagnostics.
-- The x86-64 IDT handles CPU exception vectors 0–31 and remapped legacy PIC vectors 32–33.
-- The 8259 PIC is remapped to vectors 0x20–0x2F. Only IRQ0 (PIT timer) and IRQ1 (PS/2 keyboard) are unmasked; all other legacy PIC IRQ lines remain masked.
-- PIT channel 0 runs at approximately 100 Hz. Its IRQ increments a kernel tick counter; the framebuffer prompt cursor blinks from that counter.
-- The keyboard IRQ reads scan codes into a bounded 128-byte ring buffer. The main loop translates queued scan codes and handles the existing HELP, INFO and CLEAR commands.
-- The kernel reports `PIT_IRQ0_DELIVERED` after the first timer interrupt. The GUI keyboard path still requires a manual QEMU check using a PS/2-compatible keyboard.
-- GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests, including a check that IRQ0 is actually delivered.
-- A 2-bit-per-frame PMM bitmap tracks reserved, free and allocated 4 KiB frames up to a 64 GiB physical-address ceiling. Only page-aligned Limine `USABLE` ranges are made available; the first MiB and all non-usable ranges remain reserved.
-- BIOS and UEFI QEMU smoke tests verify PMM initialization and a two-page allocate/free accounting self-test (`PMM_READY`, `PMM_SELFTEST_OK`).
-- The initial VMM uses Limine's HHDM to access page tables, discovers an unused high-half PML4 slot, and supports 4 KiB map, unmap and virtual-to-physical translation operations.
-- BIOS and UEFI smoke tests map a PMM frame into the new virtual region, write/read a test pattern, verify translation, unmap it and release the frame (`VMM_READY`, `VMM_SELFTEST_OK`).
-- A kernel heap (`kmalloc`/`kfree`) now grows by mapping PMM frames through VMM, uses 16-byte aligned first-fit allocation, splits oversized blocks and coalesces adjacent free blocks. The current heap limit is 64 MiB.
-- BIOS and UEFI smoke tests cover allocation alignment, read/write integrity, a 70 KiB allocation that forces heap growth, coalescing, zero/oversized allocation rejection and double-free rejection (`HEAP_READY`, `HEAP_SELFTEST_OK`).
-- ACPI discovery now validates the RSDP, selects the XSDT/RSDT, verifies table checksums and parses the MADT. It reports processor entries, IOAPIC entries, interrupt-source overrides, the local APIC address and legacy-PIC compatibility flag. It does not enable or program the local APIC/IOAPIC yet.
-- BIOS and UEFI QEMU smoke tests now require `ACPI_READY` and `ACPI_MADT_READY`.
-- Next: PCI/PCIe configuration-space enumeration, then APIC/IOAPIC interrupt-controller support. Memory management remains single-core and does not yet support user mappings, SMP locking, heap shrinking or page-table reclamation.
+- Runnable Python standard-library AI gateway in ai-server/server.py.
+- OpenAI-compatible model adapter configured through environment variables.
+- Temporary device sessions with random expiring credentials.
+- Agent endpoints for session creation, model-backed planning and result reports.
+- Host-side Python reference agent in agent/client.py.
+- Protocol v1 documentation and API tests.
+- Model-generated plans are validated proposals only. The gateway does not
+  execute commands, modify source files or write disks.
+- The existing Limine-based x86-64 kernel remains a boot-development harness.
+  It is not the final Project141-owned loader and is not the primary development
+  target for the next milestone.
 
-This remains an early kernel prototype. It is not a general hardware keyboard driver: there is no USB HID stack, APIC/IOAPIC support, scheduler, user mode or storage driver. The build is not an installer and must not be written to a target HDD/SSD. No remote AI service or disk writer has been implemented. Emulator success is not a claim of physical-PC compatibility.
+This prototype does not yet include a native freestanding agent, target-side
+network driver/stack, source workspace, autonomous code editing, build workers,
+signed artifact delivery or installer. Host-side API tests do not prove that the
+booted target can connect to the server.
 
-## Build and test
+## First integration test
 
-### Windows 10 / WSL2
+Start the AI gateway on the machine hosting the local model:
 
-1. Install WSL2 with Ubuntu if it is not already installed:
-   ```powershell
-   wsl --install
-   ```
-2. Clone Project141 into your Windows working folder and checkout `feature/bootstrap-architecture`.
-3. Double-click `Build-Project141.bat` in the repository root. The script checks WSL build tools, installs missing Ubuntu packages, and runs the existing Linux build.
-4. The resulting files appear in `build\\out\\`:
-   - `kernel.elf` — x86-64 kernel;
-   - `project141.iso` — hybrid Legacy BIOS + UEFI boot ISO;
-   - `SHA256SUMS` — SHA-256 checksums.
+    export PROJECT141_BIND=0.0.0.0
+    export PROJECT141_PORT=8787
+    export PROJECT141_MODEL_ENDPOINT=http://127.0.0.1:1234/v1/chat/completions
+    export PROJECT141_MODEL_NAME=your-model-name
+    python3 ai-server/server.py
 
-The first dependency installation may ask for your Ubuntu password via `sudo`.
+Then run the reference agent from the repository root:
 
-### Ubuntu / WSL2 command line
+    python3 agent/client.py --server http://SERVER:8787 \
+      --goal "Plan the next safe, testable OS-development milestone"
 
-Install `build-essential clang lld make curl xorriso`, then run from the repository root:
+See ai-server/README.md, agent/README.md and protocol/AGENT-API-v1.md.
 
-```sh
-make
-```
+## Build the current boot harness
 
-For emulator smoke tests, also install `qemu-system-x86 ovmf` and run:
+Windows 10 / WSL2: run Build-Project141.bat. The hybrid BIOS/UEFI ISO and
+kernel ELF are written to build/out/. This remains a development boot image;
+do not install it onto a physical disk.
 
-```sh
-bash tests/run-qemu-smoke.sh
-```
+Ubuntu / WSL2:
 
-See [Build system](build/README.md).
+    make
+    python3 -m unittest discover -s tests -p 'test_*.py'
+    bash tests/run-qemu-smoke.sh
 
-## Architecture and documentation
+## Correct development roadmap
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Boot and installation flow](docs/BOOT-FLOW.md)
-- [Protocol](protocol/README.md)
-- [Boot information contract](protocol/boot-info.md)
-- [Bootstrap](bootstrap/README.md)
-- [Target agent](agent/README.md)
-- [Remote AI server](ai-server/README.md)
-- [Operating system](os/README.md)
-- [Tests](tests/README.md)
-- [Security safeguards](SECURITY.md)
+1. AI connection (current): complete and test the agent-to-local-model API.
+2. Native bootstrap agent: implement protocol v1 client in the independent
+   boot environment; establish networking from QEMU and then physical hardware.
+3. Autonomous development loop: isolated source workspace, patch proposals,
+   deterministic build workers, test execution, failure feedback and resumable
+   sessions. The agent must modify the OS project, not merely chat.
+4. Project-owned boot environment: replace the temporary Limine bridge with a
+   maintained Project141 loader/runtime that boots BIOS and UEFI and starts
+   the agent independently of the OS being created.
+5. Artifact and recovery system: signed manifests, content-addressed artifacts,
+   verified download, rollback and recovery boot.
+6. OS creation: the agent develops kernel, drivers, storage, filesystem,
+   userland and services as a coherent OS, validating each increment in QEMU.
+7. Safe installation: inventory disks, preview exact changes, require
+   device-bound user authorization, write, verify and report.
 
-## Development principles
+## Non-negotiable safety
 
-- Build and test each milestone independently.
-- Keep the bootstrap independent from the OS under development.
-- Treat AI-generated plans and source as untrusted until validated.
-- Use signed, content-addressed artifacts.
-- Never select or erase a disk implicitly.
-- Require explicit approval bound to the exact target device and installation plan.
+- Model output is untrusted data, never direct authority to execute commands.
+- No arbitrary remote shell endpoint.
+- No implicit disk selection, formatting or installation.
+- Physical-disk writes require explicit user confirmation bound to the exact
+  device identity and installation-plan digest.
+- Emulator tests do not establish physical-PC compatibility.
+- The development HTTP gateway must not be exposed to untrusted networks;
+  production requires TLS, device enrollment and durable audit/policy services.
