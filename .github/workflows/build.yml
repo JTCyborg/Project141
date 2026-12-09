@@ -22,6 +22,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang lld make curl xorriso qemu-system-x86 ovmf
 
+      - name: Run agent/server API tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
       - name: Build x86-64 kernel and hybrid boot ISO
         run: make
 
