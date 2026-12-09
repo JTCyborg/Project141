@@ -62,6 +62,17 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
+
+    if ! grep -q "PIC_IRQ0_IRQ1_READY" "$log"; then
+        echo "$name: PIC/PIT initialization marker not found in serial output" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "PIT_IRQ0_DELIVERED" "$log"; then
+        echo "$name: timer IRQ0 was not delivered" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
     echo "$name: PASS"
 }
 
