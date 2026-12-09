@@ -2,6 +2,7 @@
 #include "limine.h"
 #include "pmm.h"
 #include "vmm.h"
+#include "heap.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -706,6 +707,59 @@ void _start(void) {
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("VMM_SELFTEST_OK\\n");
+
+    if (heap_init() != 0) {
+        serial_write("HEAP_INIT_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("HEAP_READY total_bytes=");
+    serial_hex(heap_total_bytes());
+    serial_write(" free_bytes=");
+    serial_hex(heap_free_bytes());
+    serial_write("\\n");
+
+    uint8_t *heap_a = (uint8_t *)kmalloc(127);
+    uint8_t *heap_b = (uint8_t *)kmalloc(233);
+    uint8_t *heap_c = (uint8_t *)kmalloc(63);
+    if (heap_a == 0 || heap_b == 0 || heap_c == 0 ||
+        ((uintptr_t)heap_a & 15U) != 0 ||
+        ((uintptr_t)heap_b & 15U) != 0 ||
+        ((uintptr_t)heap_c & 15U) != 0) {
+        serial_write("HEAP_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    heap_a[0] = 0x41; heap_a[126] = 0x4a;
+    heap_b[0] = 0x42; heap_b[232] = 0x4b;
+    heap_c[0] = 0x43; heap_c[62] = 0x4c;
+    if (heap_a[0] != 0x41 || heap_a[126] != 0x4a ||
+        heap_b[0] != 0x42 || heap_b[232] != 0x4b ||
+        heap_c[0] != 0x43 || heap_c[62] != 0x4c ||
+        !kfree(heap_b) || kfree(heap_b) ||
+        !kfree(heap_a)) {
+        serial_write("HEAP_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+
+    uint8_t *heap_d = (uint8_t *)kmalloc(300);
+    uint8_t *heap_large = (uint8_t *)kmalloc(70000);
+    if (heap_d == 0 || heap_large == 0 ||
+        ((uintptr_t)heap_d & 15U) != 0 ||
+        ((uintptr_t)heap_large & 15U) != 0) {
+        serial_write("HEAP_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    heap_d[0] = 0x5d; heap_d[299] = 0x5e;
+    heap_large[0] = 0x6d; heap_large[69999] = 0x6e;
+    if (heap_d[0] != 0x5d || heap_d[299] != 0x5e ||
+        heap_large[0] != 0x6d || heap_large[69999] != 0x6e ||
+        !kfree(heap_d) || !kfree(heap_large) || !kfree(heap_c) ||
+        kfree(0) || kmalloc(0) != 0 ||
+        kmalloc(HEAP_MAX_BYTES) != 0 ||
+        heap_free_bytes() < 60000) {
+        serial_write("HEAP_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("HEAP_SELFTEST_OK\\n");
 
     if (fb_console_init()) {
         framebuffer_active = 1;
