@@ -9,7 +9,7 @@ LIMINE_VERSION="12.11.3"
 LIMINE_SHA256="1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6"
 LIMINE_ARCHIVE="$TOOLS_DIR/limine-binary.tar.gz"
 
-for tool in clang ld.lld curl tar sha256sum xorriso; do
+for tool in clang ld.lld curl tar sha256sum xorriso make cc; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Missing required tool: $tool" >&2; exit 1; }
 done
 
@@ -23,7 +23,12 @@ if [[ ! -x "$LIMINE_DIR/limine" ]]; then
 fi
 
 if [[ ! -x "$LIMINE_DIR/limine" ]]; then
-    echo "Limine host utility not found in the pinned binary archive." >&2
+    echo "Building Limine host utility from the pinned binary package..."
+    make -C "$LIMINE_DIR"
+fi
+
+if [[ ! -x "$LIMINE_DIR/limine" ]]; then
+    echo "Limine host utility was not produced by make." >&2
     find "$LIMINE_DIR" -maxdepth 3 -type f -print >&2
     exit 1
 fi
