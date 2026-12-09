@@ -55,14 +55,24 @@ Implemented in this branch and validated by BIOS/UEFI QEMU smoke tests:
 
 Current limitations: only the allocator's own high-half region is accepted; only present and writable mappings are exposed; no user pages, NX/W^X policy, huge pages, page-table-frame reclamation, SMP synchronization or general page-fault recovery. Empty intermediate page tables are retained after unmapping.
 
+## Kernel milestone 5: kernel heap
+
+Implemented in this branch and validated by BIOS/UEFI QEMU smoke tests:
+- `kmalloc` and `kfree` with 16-byte payload alignment;
+- first-fit free-block search, block splitting and adjacent-block coalescing;
+- on-demand page mapping through PMM and VMM, 16-page initial heap and 64 MiB maximum;
+- rejection of zero-size and oversized allocations, null/invalid frees and immediate double-free;
+- self-test for allocation alignment, payload read/write integrity, coalescing and growth using a 70 KiB allocation.
+
+Current limitations: single-core only (no allocator locks), no heap shrinking or page return, no guard pages, no per-allocation metadata hardening and no general-purpose userspace allocator.
+
 ## Next kernel milestones
 
-1. **Kernel heap:** implement aligned allocation/free on PMM/VMM with split/coalesce behavior and robust tests.
-2. Harden VMM permissions, page-table reclamation and page-fault diagnostics.
-3. ACPI parsing, APIC/IOAPIC and PCI/PCIe enumeration.
-4. Kernel threads, context switching, scheduler, user mode and system calls.
-5. Block-device layer, storage drivers, VFS and filesystem.
-6. Ethernet/network stack and constrained bootstrap-agent communication.
-7. Installer, signed artifacts, recovery and device-bound authorization.
+1. Harden VMM and heap: page permissions, NX/W^X where supported, page-fault diagnostics, page-table reclamation, heap shrinking and more extensive tests.
+2. ACPI parsing, APIC/IOAPIC and PCI/PCIe enumeration.
+3. Kernel threads, context switching, scheduler, user mode and system calls.
+4. Block-device layer, storage drivers, VFS and filesystem.
+5. Ethernet/network stack and constrained bootstrap-agent communication.
+6. Installer, signed artifacts, recovery and device-bound authorization.
 
 No compatibility or feature claim should be made until implemented and tested.
