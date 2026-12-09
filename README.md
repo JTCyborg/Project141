@@ -16,7 +16,7 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 
 ## Current status
 
-**Milestone 6 complete — boot diagnostics, CPU exceptions, legacy PIC interrupts and initial physical memory management (PMM).**
+**Milestone 7 complete — boot diagnostics, CPU exceptions, legacy PIC interrupts, PMM and initial x86-64 VMM page mapping.**
 
 - A freestanding ELF64 kernel is compiled with Clang/LLD using general-purpose registers only.
 - The same kernel image boots through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
@@ -30,7 +30,9 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 - GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests, including a check that IRQ0 is actually delivered.
 - A 2-bit-per-frame PMM bitmap tracks reserved, free and allocated 4 KiB frames up to a 64 GiB physical-address ceiling. Only page-aligned Limine `USABLE` ranges are made available; the first MiB and all non-usable ranges remain reserved.
 - BIOS and UEFI QEMU smoke tests verify PMM initialization and a two-page allocate/free accounting self-test (`PMM_READY`, `PMM_SELFTEST_OK`).
-- The next kernel subsystem is virtual memory management (VMM); PMM is currently a single-core, early-boot allocator without SMP locking or reclamation of ACPI/bootloader-reclaimable regions.
+- The initial VMM uses Limine's HHDM to access page tables, discovers an unused high-half PML4 slot, and supports 4 KiB map, unmap and virtual-to-physical translation operations.
+- BIOS and UEFI smoke tests map a PMM frame into the new virtual region, write/read a test pattern, verify translation, unmap it and release the frame (`VMM_READY`, `VMM_SELFTEST_OK`).
+- The next subsystem is the kernel heap. PMM/VMM remain early single-core infrastructure: there is no SMP locking, user mappings, NX/W^X policy, huge pages, page-table reclamation or full page-fault recovery.
 
 This remains an early kernel prototype. It is not a general hardware keyboard driver: there is no USB HID stack, APIC/IOAPIC support, scheduler, user mode or storage driver. The build is not an installer and must not be written to a target HDD/SSD. No remote AI service or disk writer has been implemented. Emulator success is not a claim of physical-PC compatibility.
 
