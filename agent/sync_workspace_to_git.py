@@ -75,6 +75,20 @@ def main() -> int:
     if workspace == repo or repo in workspace.parents:
         raise RuntimeError("The worker workspace must remain outside the repository.")
 
+    base_marker = workspace / ".project141-base-commit"
+    if not base_marker.is_file():
+        raise RuntimeError(
+            "This workspace has no source-commit marker and cannot be safely reverse-synced. "
+            "Preserve it, create a NEW worker workspace from the current repository, and import "
+            "only reviewed changes from the old workspace."
+        )
+    base_commit = base_marker.read_text(encoding="ascii").strip()
+    if len(base_commit) != 40 or any(c not in "0123456789abcdef" for c in base_commit.lower()):
+        raise RuntimeError("Invalid workspace source-commit marker; refusing import.")
+    head_commit = git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+    if git(repo, "merge-base", "--is-ancestor", base_commit, head_commit, check=False).returncode:
+        raise RuntimeError("Workspace base commit is not an ancestor of repository HEAD; refusing stale/diverged import.")
+
     print(f"Repository: {repo}")
     print(f"Branch:     {branch}")
     print(f"Workspace:  {workspace}")
@@ -127,15 +141,25 @@ def main() -> int:
             continue
 
         head = git(repo, "show", f"HEAD:{rel}", check=False)
+        base = git(repo, "show", f"{base_commit}:{rel}", check=False)
         tracked_at_head = head.returncode == 0
+        tracked_at_base = base.returncode == 0
         if tracked_at_head and data == head.stdout:
             continue
 
         target = repo / Path(*PurePosixPath(rel).parts)
         if tracked_at_head:
-            # Protect any edits made locally since the worker workspace was created.
+            if not tracked_at_base:
+                raise RuntimeError(f"File was added to the repository after this workspace was created: {rel}")
+            if head.stdout != base.stdout:
+                raise RuntimeError(
+                    f"STALE WORKSPACE CONFLICT: repository file changed after workspace creation: {rel}. "
+                    "The workspace copy may roll back newer code. Create a fresh worker workspace."
+                )
             if not target.is_file() or git(repo, "diff", "--quiet", "HEAD", "--", rel, check=False).returncode:
                 raise RuntimeError(f"Local repository file has its own changes; refusing to overwrite: {rel}")
+        elif tracked_at_base:
+            raise RuntimeError(f"Repository file was deleted after workspace creation: {rel}")
         elif target.exists():
             raise RuntimeError(f"Untracked file already exists in repository; refusing to overwrite: {rel}")
 
