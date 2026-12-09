@@ -1,23 +1,39 @@
-# Project141 target agent
+# Project141 development agent
 
-The target agent is the control process inside the independent bootstrap
-environment. It lets the remote AI development service inspect the target,
-propose OS-development work, exchange artifacts and report results.
+## Host-side autonomous development worker
 
-## First integration slice
+`client.py` is the reference connectivity client: it enrolls a temporary
+session, asks the model for a plan and reports receipt. It does not edit files.
 
-client.py is a host-side Python reference client for protocol v1. It proves the
-request/response contract and connection to the separately hosted AI gateway.
-It is not yet the freestanding target executable and does not probe hardware
-directly. It can accept an inventory JSON file to simulate a target.
+`worker.py` is the first executable development loop. It:
 
-Example:
+1. Copies the supplied Project141 checkout into a new, separate workspace.
+2. Sends a bounded text-file manifest to the authenticated gateway.
+3. Receives complete file replacements and an allow-listed job list.
+4. Applies only validated text files under `docs/`, `protocol/`,
+   `bootstrap/`, `os/`, `tests/` or the root README.
+5. Runs only `python-tests` and/or `wsl-build`.
+6. Sends the build/test output back through the report API and asks the model
+   for another iteration.
 
-    python3 agent/client.py --server http://192.168.1.10:8787 \
-      --goal "Design a testable PCI device inventory milestone"
+The worker never modifies the source checkout. It refuses to overwrite an
+existing workspace. It does not access physical disks, install an OS, run
+arbitrary shell commands, or modify its own code or the gateway.
 
-The client enrolls a temporary session, submits the goal and hardware inventory,
-prints the proposed plan and sends a report.
+Run from PowerShell in the Project141 repository, while the gateway is running:
+
+    py -3 .\agent\worker.py --source C:\Temp\trdos\141 --workspace C:\Temp\trdos\141-agent-work --iterations 3
+
+The workspace path must not already exist. Review its changes manually before
+merging them into the source checkout. The worker's current build job uses
+WSL2 and `make`; the test job uses Python unittest discovery.
+
+## Current boundary
+
+This is a host-side development worker, not yet the native agent embedded in
+the boot ISO. The target hardware inventory remains unknown until the boot
+environment implements real hardware discovery. The current report endpoint
+acknowledges reports but does not persist them across gateway restarts.
 
 ## Native target requirements
 
@@ -33,4 +49,4 @@ prints the proposed plan and sends a report.
 
 Fail closed on invalid signatures, expired authorization, mismatched device
 identity, unsupported protocol versions or ambiguous storage selection.
-Model output is a proposal, never authority to perform an operation.
+Model output is untrusted input and never authority to perform an operation.
