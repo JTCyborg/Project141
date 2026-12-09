@@ -4,7 +4,7 @@
 - QEMU with SeaBIOS (legacy BIOS path).
 - QEMU with OVMF (UEFI x86-64 path).
 
-Both runs must emit `FRAMEBUFFER_CONSOLE_OK`, `PROJECT141_BOOT_OK`, `PMM_READY`, `PMM_SELFTEST_OK`, `PIC_IRQ0_IRQ1_READY` and `PIT_IRQ0_DELIVERED` through emulated COM1. The final marker confirms that PIT IRQ0 reached the CPU after interrupts were enabled. QEMU is stopped by the test timeout because the kernel intentionally continues running.
+Both runs must emit `FRAMEBUFFER_CONSOLE_OK`, `PROJECT141_BOOT_OK`, `PMM_READY`, `PMM_SELFTEST_OK`, `VMM_READY`, `VMM_SELFTEST_OK`, `PIC_IRQ0_IRQ1_READY` and `PIT_IRQ0_DELIVERED` through emulated COM1. The final marker confirms that PIT IRQ0 reached the CPU after interrupts were enabled. QEMU is stopped by the test timeout because the kernel intentionally continues running.
 
 ## Manual console check
 
@@ -12,7 +12,7 @@ In a QEMU GTK window with a PS/2-compatible keyboard, verify `HELP`, `INFO`, `CL
 
 ## Current validation limits
 
-The PMM smoke check validates initialization and two-page allocate/free accounting under BIOS and UEFI emulation. It does not yet validate physical-page contents, exhaustion, arbitrary memory-map fuzz cases, VMM mappings, physical hardware, APIC/IOAPIC, SMP, storage, networking or installation. The next VMM milestone must add page-table tests for mapping, unmapping, permissions, translation and page-fault behavior.
+The PMM smoke check validates initialization and two-page allocate/free accounting. The VMM smoke check maps a PMM frame into an unused high-half virtual region, verifies virtual read/write and translation, then unmaps and frees the frame. These tests run under BIOS and UEFI emulation. They do not yet validate allocator exhaustion, arbitrary memory-map fuzz cases, user mappings, permission faults, NX/W^X, huge pages, page-table reclamation, physical hardware, APIC/IOAPIC, SMP, storage, networking or installation. The next heap milestone must add split/coalesce, alignment, exhaustion and invalid-free tests.
 
 ## Required test environments
 
