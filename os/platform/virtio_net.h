@@ -18,5 +18,7 @@ struct virtio_net_info {
 int virtio_net_init(const struct pci_device_info *device,
                     uint64_t hhdm_offset);
 const struct virtio_net_info *virtio_net_get_info(void);
+int virtio_net_receive(uint8_t *buffer, uint16_t capacity);
+int virtio_net_send(const uint8_t *frame, uint16_t length);
 
 #endif
