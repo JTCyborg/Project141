@@ -2,6 +2,10 @@
 setlocal EnableExtensions
 title Project141 - Git update
 
+set "NO_PAUSE="
+if /i "%~1"=="/nopause" set "NO_PAUSE=1"
+set "UPDATE_RC=0"
+
 echo ==========================================
 echo  Project141 - update from GitHub
 echo ==========================================
@@ -82,9 +86,11 @@ echo This script will not discard or overwrite local work.
 goto :fail
 
 :fail
+set "UPDATE_RC=1"
 echo.
 echo Update was not completed.
+
 :done
 echo.
-pause
-endlocal
+if not defined NO_PAUSE pause
+endlocal & exit /b %UPDATE_RC%
