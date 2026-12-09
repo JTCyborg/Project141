@@ -788,7 +788,7 @@ void _start(void) {
     }
 
     if (pci_info->has_virtio_network) {
-        int net_result = virtio_net_init(&pci_info->first_virtio_network);
+        int net_result = virtio_net_init(&pci_info->first_virtio_network,\n                                        hhdm_request.response->offset);
         if (net_result == 0) {
             const struct virtio_net_info *net = virtio_net_get_info();
             serial_write("VIRTIO_NET_TRANSPORT_READY IO_BASE=");
@@ -801,7 +801,11 @@ void _start(void) {
             serial_write(" HOST_FEATURES=");
             serial_hex(net->host_features);
             serial_write("\\n");
-            serial_write("VIRTIO_NET_QUEUES_NOT_INITIALIZED\\n");
+            serial_write("VIRTIO_NET_QUEUES_READY RX=");
+            serial_hex(net->rx_queue_size);
+            serial_write(" TX=");
+            serial_hex(net->tx_queue_size);
+            serial_write("\\n");
         } else {
             serial_write("VIRTIO_NET_INIT_FAILED code=");
             serial_hex((uint64_t)(uint32_t)(-net_result));
