@@ -194,7 +194,7 @@ static void fb_console_init(void) {
     fb.width = mode->width;
     fb.height = mode->height;
     fb.pitch_pixels = mode->pitch / sizeof(uint32_t);
-    fb.scale = mode->width >= 800 ? 2 : 1;
+    fb.scale = (mode->width >= 1024 && mode->height >= 700) ? 2 : 1;
     fb.background = rgb(10, 17, 30);
     fb.foreground = rgb(220, 230, 242);
 
