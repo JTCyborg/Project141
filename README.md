@@ -14,11 +14,31 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 | Target | PC with blank or user-designated HDD/SSD |
 | Installation policy | Non-destructive until explicit, device-bound approval |
 
-## Architecture
+## Current status
 
-The project is split into a minimal target bootstrap, a constrained local agent, a versioned network protocol, remote AI/build services and the operating system itself. UEFI and BIOS loaders converge on one common kernel handoff contract.
+**Milestone 1 — first x86-64 kernel boot prototype.**
 
-See:
+- A freestanding ELF64 kernel is compiled with Clang/LLD.
+- The same kernel image is configured to boot through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
+- The kernel reports bootloader identity, firmware mode and the physical memory map through COM1.
+- The kernel emits `PROJECT141_BOOT_OK` and halts safely.
+- GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests.
+
+The build is not an installer and must not be written to a target HDD/SSD as an installation image. No remote AI service, disk writer, hardware driver set or production bootstrap has been implemented yet. Emulator success is not a claim of physical-PC compatibility.
+
+## Build and test
+
+On Ubuntu or WSL2, install `build-essential clang lld make curl xorriso qemu-system-x86 ovmf`, then run:
+
+```sh
+make
+bash tests/run-qemu-smoke.sh
+```
+
+See [Build system](build/README.md).
+
+## Architecture and documentation
+
 - [Architecture](docs/ARCHITECTURE.md)
 - [Boot and installation flow](docs/BOOT-FLOW.md)
 - [Protocol](protocol/README.md)
@@ -29,10 +49,6 @@ See:
 - [Operating system](os/README.md)
 - [Tests](tests/README.md)
 - [Security safeguards](SECURITY.md)
-
-## Current status
-
-**Milestone 0 — architecture and safety contract.** The repository currently contains design documentation only. No bootloader, kernel, installer or remote service is implemented yet. Emulator or hardware compatibility must not be claimed until tested.
 
 ## Development principles
 
