@@ -424,11 +424,17 @@ static void keyboard_process_scancode(uint8_t scan) {
     }
 }
 
+static uint8_t keyboard_irq_reported;
+
 static void keyboard_poll(void) {
     if (!framebuffer_active) return;
     while (keyboard_tail != keyboard_head) {
         uint8_t scan = keyboard_queue[keyboard_tail];
         keyboard_tail = (uint8_t)((keyboard_tail + 1u) & 127u);
+        if (!keyboard_irq_reported) {
+            keyboard_irq_reported = 1;
+            serial_write("PS2_IRQ1_DELIVERED\\n");
+        }
         keyboard_process_scancode(scan);
     }
 }
@@ -649,7 +655,12 @@ void _start(void) {
     serial_write("Kernel interactive console active; CPU exceptions and legacy IRQ0/IRQ1 installed.\n");
 
     __asm__ volatile ("sti");
+    uint8_t pit_irq_reported = 0;
     for (;;) {
+        if (!pit_irq_reported && timer_ticks != 0) {
+            pit_irq_reported = 1;
+            serial_write("PIT_IRQ0_DELIVERED\\n");
+        }
         keyboard_poll();
         if (framebuffer_active) cursor_blink_poll();
         __asm__ volatile ("pause");
