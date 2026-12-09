@@ -4,8 +4,6 @@
 #include "vmm.h"
 #include "heap.h"
 #include "acpi.h"
-#include "pci.h"
-#include "virtio_net.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -82,8 +80,6 @@ static uint64_t cursor_last_blink_tick;
 static volatile uint8_t keyboard_queue[128];
 static volatile uint8_t keyboard_head;
 static volatile uint8_t keyboard_tail;
-static uint8_t network_rx_buffer[2048];
-static uint32_t network_rx_packets;
 
 /* IRQ handlers deliberately make no function calls. */
 __attribute__((interrupt))
@@ -131,12 +127,6 @@ static void pit_init_100hz(void) {
     outb(0x40, (uint8_t)(divisor >> 8));
 }
 
-static uint64_t read_cr2(void) {
-    uint64_t value;
-    __asm__ volatile ("mov %%cr2, %0" : "=r"(value));
-    return value;
-}
-
 static uint16_t read_code_segment(void) {
     uint16_t selector;
     __asm__ volatile ("mov %%cs, %0" : "=r"(selector));
@@ -166,10 +156,6 @@ static void exception_report(uint64_t vector, uint64_t error,
     serial_hex(frame->instruction_pointer);
     serial_write(" cs=");
     serial_hex(frame->code_segment);
-    if (vector == 14) {
-        serial_write(" cr2=");
-        serial_hex(read_cr2());
-    }
     serial_write(" rflags=");
     serial_hex(frame->flags);
     serial_write("\nCPU HALTED\n");
@@ -456,273 +442,6 @@ static void keyboard_process_scancode(uint8_t scan) {
     }
 }
 
-static void write_be16(uint8_t *p, uint16_t value) {
-    p[0] = (uint8_t)(value >> 8);
-    p[1] = (uint8_t)value;
-}
-
-static uint16_t ipv4_header_checksum(const uint8_t *header) {
-    uint32_t sum = 0;
-    for (uint32_t i = 0; i < 20; i += 2)
-        sum += ((uint32_t)header[i] << 8) | header[i + 1];
-    while (sum >> 16) sum = (sum & 0xffffu) + (sum >> 16);
-    return (uint16_t)~sum;
-}
-
-/* Broadcast a DHCPDISCOVER to make QEMU user networking return a DHCPOFFER. */
-static void network_dhcp_start(void) {
-    const struct virtio_net_info *net = virtio_net_get_info();
-    if (net == 0 || !net->queues_ready) return;
-
-    uint8_t frame[320];
-    volatile uint8_t *frame_bytes = frame;
-    for (uint32_t i = 0; i < sizeof(frame); ++i) frame_bytes[i] = 0;
-    for (uint32_t i = 0; i < 6; ++i) {
-        frame[i] = 0xff;
-        frame[6 + i] = net->mac[i];
-    }
-    write_be16(&frame[12], 0x0800);
-
-    uint8_t *ip = &frame[14];
-    uint8_t *udp = ip + 20;
-    uint8_t *bootp = udp + 8;
-    const uint16_t dhcp_length = 250;
-    const uint16_t udp_length = (uint16_t)(8 + dhcp_length);
-    const uint16_t ip_length = (uint16_t)(20 + udp_length);
-
-    ip[0] = 0x45;
-    write_be16(&ip[2], ip_length);
-    write_be16(&ip[4], 0x0141);
-    write_be16(&ip[6], 0x4000);
-    ip[8] = 64;
-    ip[9] = 17;
-    ip[16] = 0xff; ip[17] = 0xff; ip[18] = 0xff; ip[19] = 0xff;
-    write_be16(&ip[10], ipv4_header_checksum(ip));
-
-    write_be16(&udp[0], 68);
-    write_be16(&udp[2], 67);
-    write_be16(&udp[4], udp_length);
-    /* A zero UDP checksum is valid for IPv4. */
-
-    bootp[0] = 1;       /* BOOTREQUEST */
-    bootp[1] = 1;       /* Ethernet */
-    bootp[2] = 6;       /* MAC length */
-    bootp[4] = 0x14; bootp[5] = 0x10;
-    bootp[6] = 0x00; bootp[7] = 0x01; /* transaction ID */
-    bootp[10] = 0x80; bootp[11] = 0x00; /* broadcast reply */
-    for (uint32_t i = 0; i < 6; ++i) bootp[28 + i] = net->mac[i];
-    bootp[236] = 99; bootp[237] = 130;
-    bootp[238] = 83; bootp[239] = 99; /* DHCP magic cookie */
-
-    uint8_t *option = bootp + 240;
-    option[0] = 53; option[1] = 1; option[2] = 1; /* DHCPDISCOVER */
-    option[3] = 55; option[4] = 4;
-    option[5] = 1; option[6] = 3; option[7] = 6; option[8] = 51;
-    option[9] = 255;
-
-    int result = virtio_net_send(frame, (uint16_t)(14 + ip_length));
-    serial_write("DHCP_DISCOVER_TX result=");
-    serial_hex((uint64_t)(uint32_t)result);
-    serial_write("\n");
-}
-
-struct network_ipv4_config {
-    uint8_t address[4];
-    uint8_t netmask[4];
-    uint8_t gateway[4];
-    uint8_t dns[4];
-    uint32_t lease_seconds;
-    uint8_t configured;
-};
-
-static struct network_ipv4_config network_config;
-static uint8_t dhcp_request_sent;
-
-static void serial_ipv4(const uint8_t *ip) {
-    for (uint32_t i = 0; i < 4; ++i) {
-        if (i != 0) serial_putc('.');
-        serial_hex(ip[i]);
-    }
-}
-
-static void network_dhcp_request(const uint8_t *requested_ip,
-                                 const uint8_t *server_id) {
-    const struct virtio_net_info *net = virtio_net_get_info();
-    if (net == 0 || !net->queues_ready || dhcp_request_sent) return;
-
-    uint8_t frame[320];
-    volatile uint8_t *frame_bytes = frame;
-    for (uint32_t i = 0; i < sizeof(frame); ++i) frame_bytes[i] = 0;
-    for (uint32_t i = 0; i < 6; ++i) {
-        frame[i] = 0xff;
-        frame[6 + i] = net->mac[i];
-    }
-    write_be16(&frame[12], 0x0800);
-
-    uint8_t *ip = &frame[14];
-    uint8_t *udp = ip + 20;
-    uint8_t *bootp = udp + 8;
-    const uint16_t dhcp_length = 259;
-    const uint16_t udp_length = (uint16_t)(8 + dhcp_length);
-    const uint16_t ip_length = (uint16_t)(20 + udp_length);
-
-    ip[0] = 0x45;
-    write_be16(&ip[2], ip_length);
-    write_be16(&ip[4], 0x0142);
-    write_be16(&ip[6], 0x4000);
-    ip[8] = 64;
-    ip[9] = 17;
-    ip[16] = 0xff; ip[17] = 0xff; ip[18] = 0xff; ip[19] = 0xff;
-    write_be16(&ip[10], ipv4_header_checksum(ip));
-
-    write_be16(&udp[0], 68);
-    write_be16(&udp[2], 67);
-    write_be16(&udp[4], udp_length);
-
-    bootp[0] = 1;
-    bootp[1] = 1;
-    bootp[2] = 6;
-    bootp[4] = 0x14; bootp[5] = 0x10;
-    bootp[6] = 0x00; bootp[7] = 0x01;
-    bootp[10] = 0x80; bootp[11] = 0x00;
-    for (uint32_t i = 0; i < 6; ++i) bootp[28 + i] = net->mac[i];
-    bootp[236] = 99; bootp[237] = 130;
-    bootp[238] = 83; bootp[239] = 99;
-
-    uint8_t *option = bootp + 240;
-    option[0] = 53; option[1] = 1; option[2] = 3; /* DHCPREQUEST */
-    option[3] = 50; option[4] = 4;
-    for (uint32_t i = 0; i < 4; ++i) option[5 + i] = requested_ip[i];
-    option[9] = 54; option[10] = 4;
-    for (uint32_t i = 0; i < 4; ++i) option[11 + i] = server_id[i];
-    option[15] = 55; option[16] = 4;
-    option[17] = 1; option[18] = 3; option[19] = 6; option[20] = 51;
-    option[21] = 255;
-
-    int result = virtio_net_send(frame, (uint16_t)(14 + ip_length));
-    serial_write("DHCP_REQUEST_TX result=");
-    serial_hex((uint64_t)(uint32_t)result);
-    serial_write("\n");
-    if (result > 0) dhcp_request_sent = 1;
-}
-
-/* Validate DHCP replies and complete the Discover/Offer/Request/ACK exchange. */
-static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
-    if (length < 14 + 20 + 8 + 240) return;
-    if (frame[12] != 0x08 || frame[13] != 0x00) return;
-
-    const uint8_t *ip = frame + 14;
-    if ((ip[0] >> 4) != 4 || ip[9] != 17) return;
-    uint32_t ihl = (uint32_t)(ip[0] & 0x0f) * 4;
-    if (ihl < 20 || length < 14 + ihl + 8 + 240) return;
-    uint16_t ip_total = (uint16_t)(((uint16_t)ip[2] << 8) | ip[3]);
-    if (ip_total < ihl + 8 + 240 || ip_total > length - 14) return;
-    if ((((uint16_t)ip[6] << 8) | ip[7]) & 0x1fff) return;
-
-    const uint8_t *udp = ip + ihl;
-    uint16_t src_port = (uint16_t)(((uint16_t)udp[0] << 8) | udp[1]);
-    uint16_t dst_port = (uint16_t)(((uint16_t)udp[2] << 8) | udp[3]);
-    uint16_t udp_length = (uint16_t)(((uint16_t)udp[4] << 8) | udp[5]);
-    if (src_port != 67 || dst_port != 68 ||
-        udp_length < 8 + 240 || udp_length > ip_total - ihl) return;
-
-    const uint8_t *bootp = udp + 8;
-    if (bootp[0] != 2 || bootp[1] != 1 || bootp[2] != 6 ||
-        bootp[4] != 0x14 || bootp[5] != 0x10 ||
-        bootp[6] != 0x00 || bootp[7] != 0x01 ||
-        bootp[236] != 99 || bootp[237] != 130 ||
-        bootp[238] != 83 || bootp[239] != 99) return;
-
-    uint8_t message_type = 0;
-    uint8_t server_id[4] = {0, 0, 0, 0};
-    uint8_t netmask[4] = {0, 0, 0, 0};
-    uint8_t gateway[4] = {0, 0, 0, 0};
-    uint8_t dns[4] = {0, 0, 0, 0};
-    uint32_t lease_seconds = 0;
-    uint32_t option_pos = 240;
-    uint32_t bootp_length = udp_length - 8;
-    while (option_pos < bootp_length) {
-        uint8_t code = bootp[option_pos++];
-        if (code == 0) continue;
-        if (code == 255) break;
-        if (option_pos >= bootp_length) return;
-        uint8_t option_length = bootp[option_pos++];
-        if (option_length > bootp_length - option_pos) return;
-        const uint8_t *value = &bootp[option_pos];
-        if (code == 53 && option_length == 1) {
-            message_type = value[0];
-        } else if (code == 54 && option_length == 4) {
-            for (uint32_t i = 0; i < 4; ++i) server_id[i] = value[i];
-        } else if (code == 1 && option_length == 4) {
-            for (uint32_t i = 0; i < 4; ++i) netmask[i] = value[i];
-        } else if (code == 3 && option_length >= 4) {
-            for (uint32_t i = 0; i < 4; ++i) gateway[i] = value[i];
-        } else if (code == 6 && option_length >= 4) {
-            for (uint32_t i = 0; i < 4; ++i) dns[i] = value[i];
-        } else if (code == 51 && option_length == 4) {
-            lease_seconds = ((uint32_t)value[0] << 24) |
-                            ((uint32_t)value[1] << 16) |
-                            ((uint32_t)value[2] << 8) | value[3];
-        }
-        option_pos += option_length;
-    }
-
-    if (message_type == 2 && !dhcp_request_sent) { /* DHCPOFFER */
-        serial_write("DHCP_OFFER_RX address=");
-        serial_ipv4(&bootp[16]);
-        serial_write(" server=");
-        serial_ipv4(server_id);
-        serial_write("\n");
-        network_dhcp_request(&bootp[16], server_id);
-    } else if (message_type == 5 && dhcp_request_sent) { /* DHCPACK */
-        for (uint32_t i = 0; i < 4; ++i) {
-            network_config.address[i] = bootp[16 + i];
-            network_config.netmask[i] = netmask[i];
-            network_config.gateway[i] = gateway[i];
-            network_config.dns[i] = dns[i];
-        }
-        network_config.lease_seconds = lease_seconds;
-        network_config.configured = 1;
-        serial_write("DHCP_ACK_RX address=");
-        serial_ipv4(network_config.address);
-        serial_write(" mask=");
-        serial_ipv4(network_config.netmask);
-        serial_write(" gateway=");
-        serial_ipv4(network_config.gateway);
-        serial_write(" dns=");
-        serial_ipv4(network_config.dns);
-        serial_write(" lease=");
-        serial_hex(network_config.lease_seconds);
-        serial_write("\n");
-    } else if (message_type == 6) {
-        serial_write("DHCP_NAK_RX\n");
-        dhcp_request_sent = 0;
-    }
-}
-
-static void network_poll(void) {
-    int length = virtio_net_receive(network_rx_buffer,
-                                    sizeof(network_rx_buffer));
-    if (length <= 0) return;
-
-    ++network_rx_packets;
-    network_dhcp_process(network_rx_buffer, (uint32_t)length);
-    if (network_rx_packets <= 16) {
-        uint16_t ether_type = 0;
-        if (length >= 14) {
-            ether_type = (uint16_t)(((uint16_t)network_rx_buffer[12] << 8) |
-                                    network_rx_buffer[13]);
-        }
-        serial_write("VIRTIO_NET_RX_FRAME count=");
-        serial_hex(network_rx_packets);
-        serial_write(" length=");
-        serial_hex((uint64_t)length);
-        serial_write(" ethertype=");
-        serial_hex(ether_type);
-        serial_write("\n");
-    }
-}
-
 static uint8_t keyboard_irq_reported;
 
 static void keyboard_poll(void) {
@@ -732,7 +451,7 @@ static void keyboard_poll(void) {
         keyboard_tail = (uint8_t)((keyboard_tail + 1u) & 127u);
         if (!keyboard_irq_reported) {
             keyboard_irq_reported = 1;
-            serial_write("PS2_IRQ1_DELIVERED\n");
+            serial_write("PS2_IRQ1_DELIVERED\\n");
         }
         keyboard_process_scancode(scan);
     }
@@ -938,7 +657,7 @@ void _start(void) {
     }
 
     if (pmm_init(memmap_request.response) != 0) {
-        serial_write("PMM_INIT_FAILED\n");
+        serial_write("PMM_INIT_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("PMM_READY managed_pages=");
@@ -947,7 +666,7 @@ void _start(void) {
     serial_hex(pmm_free_pages());
     serial_write(" max_phys=");
     serial_hex(PMM_MAX_PHYS);
-    serial_write("\n");
+    serial_write("\\n");
 
     uint64_t pmm_free_before = pmm_free_pages();
     uint64_t pmm_page_a = pmm_alloc_page();
@@ -959,27 +678,27 @@ void _start(void) {
         !pmm_free_page(pmm_page_a) ||
         !pmm_free_page(pmm_page_b) ||
         pmm_free_pages() != pmm_free_before) {
-        serial_write("PMM_SELFTEST_FAILED\n");
+        serial_write("PMM_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
-    serial_write("PMM_SELFTEST_OK\n");
+    serial_write("PMM_SELFTEST_OK\\n");
 
     if (hhdm_request.response == 0 ||
         vmm_init(hhdm_request.response->offset) != 0) {
-        serial_write("VMM_INIT_FAILED\n");
+        serial_write("VMM_INIT_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("VMM_READY virtual_base=");
     serial_hex(vmm_virtual_base());
     serial_write(" hhdm_offset=");
     serial_hex(hhdm_request.response->offset);
-    serial_write("\n");
+    serial_write("\\n");
 
     uint64_t vmm_test_page = pmm_alloc_page();
     uint64_t vmm_test_virtual = vmm_virtual_base();
     if (vmm_test_page == 0 ||
         !vmm_map_page(vmm_test_virtual, vmm_test_page, VMM_PAGE_WRITABLE)) {
-        serial_write("VMM_SELFTEST_FAILED\n");
+        serial_write("VMM_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     volatile uint64_t *vmm_test_pointer =
@@ -992,24 +711,16 @@ void _start(void) {
         vmm_translated != vmm_test_page ||
         !vmm_unmap_page(vmm_test_virtual, 0) ||
         !pmm_free_page(vmm_test_page)) {
-        serial_write("VMM_SELFTEST_FAILED\n");
+        serial_write("VMM_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
-    serial_write("VMM_SELFTEST_OK\n");
+    serial_write("VMM_SELFTEST_OK\\n");
 
-    if (hhdm_request.response == 0 || rsdp_request.response == 0) {
-        serial_write("ACPI_REQUEST_MISSING\n");
-        for (;;) __asm__ volatile ("cli; hlt");
-    }
-    serial_write("ACPI_INIT_START RSDP_PHYS=");
-    serial_hex((uint64_t)(uintptr_t)rsdp_request.response->address);
-    serial_write(" HHDM=");
-    serial_hex(hhdm_request.response->offset);
-    serial_write("\n");
-    if (acpi_init((uint64_t)(uintptr_t)rsdp_request.response->address,
+    if (hhdm_request.response == 0 || rsdp_request.response == 0 ||
+        acpi_init(rsdp_request.response->address,
                   hhdm_request.response->offset) != 0 ||
         !acpi_get_platform_info()->has_madt) {
-        serial_write("ACPI_INIT_FAILED\n");
+        serial_write("ACPI_INIT_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     const struct acpi_platform_info *acpi_info = acpi_get_platform_info();
@@ -1023,76 +734,18 @@ void _start(void) {
     serial_hex(acpi_info->interrupt_override_count);
     serial_write(" PIC_COMPAT=");
     serial_hex(acpi_info->has_legacy_pic);
-    serial_write("\n");
-    serial_write("ACPI_MADT_READY\n");
-
-    if (pci_init() != 0) {
-        serial_write("PCI_INIT_FAILED\n");
-        for (;;) __asm__ volatile ("cli; hlt");
-    }
-    const struct pci_scan_info *pci_info = pci_get_scan_info();
-    serial_write("PCI_SCAN_READY devices=");
-    serial_hex(pci_info->device_count);
-    serial_write(" network_controllers=");
-    serial_hex(pci_info->network_controller_count);
-    serial_write(" virtio_net=");
-    serial_hex(pci_info->virtio_network_count);
-    serial_write("\n");
-    if (pci_info->has_virtio_network) {
-        const struct pci_device_info *net = &pci_info->first_virtio_network;
-        serial_write("VIRTIO_NET_FOUND BDF=");
-        serial_hex(((uint64_t)net->bus << 8) |
-                   ((uint64_t)net->device << 3) | net->function);
-        serial_write(" vendor=");
-        serial_hex(net->vendor_id);
-        serial_write(" device=");
-        serial_hex(net->device_id);
-        serial_write(" class=");
-        serial_hex(((uint64_t)net->class_code << 16) |
-                   ((uint64_t)net->subclass << 8) |
-                   net->programming_interface);
-        serial_write("\n");
-    } else {
-        serial_write("VIRTIO_NET_NOT_FOUND\n");
-    }
-
-    if (pci_info->has_virtio_network) {
-        int net_result = virtio_net_init(&pci_info->first_virtio_network,
-                                        hhdm_request.response->offset);
-        if (net_result == 0) {
-            const struct virtio_net_info *net = virtio_net_get_info();
-            serial_write("VIRTIO_NET_TRANSPORT_READY IO_BASE=");
-            serial_hex(net->io_base);
-            serial_write(" MAC=");
-            for (uint32_t i = 0; i < 6; ++i) {
-                if (i != 0) serial_write(":");
-                serial_hex(net->mac[i]);
-            }
-            serial_write(" HOST_FEATURES=");
-            serial_hex(net->host_features);
-            serial_write("\n");
-            serial_write("VIRTIO_NET_QUEUES_READY RX=");
-            serial_hex(net->rx_queue_size);
-            serial_write(" TX=");
-            serial_hex(net->tx_queue_size);
-            serial_write("\n");
-            network_dhcp_start();
-        } else {
-            serial_write("VIRTIO_NET_INIT_FAILED code=");
-            serial_hex((uint64_t)(uint32_t)(-net_result));
-            serial_write("\n");
-        }
-    }
+    serial_write("\\n");
+    serial_write("ACPI_MADT_READY\\n");
 
     if (heap_init() != 0) {
-        serial_write("HEAP_INIT_FAILED\n");
+        serial_write("HEAP_INIT_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("HEAP_READY total_bytes=");
     serial_hex(heap_total_bytes());
     serial_write(" free_bytes=");
     serial_hex(heap_free_bytes());
-    serial_write("\n");
+    serial_write("\\n");
 
     uint8_t *heap_a = (uint8_t *)kmalloc(127);
     uint8_t *heap_b = (uint8_t *)kmalloc(233);
@@ -1101,7 +754,7 @@ void _start(void) {
         ((uintptr_t)heap_a & 15U) != 0 ||
         ((uintptr_t)heap_b & 15U) != 0 ||
         ((uintptr_t)heap_c & 15U) != 0) {
-        serial_write("HEAP_SELFTEST_FAILED\n");
+        serial_write("HEAP_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     heap_a[0] = 0x41; heap_a[126] = 0x4a;
@@ -1112,7 +765,7 @@ void _start(void) {
         heap_c[0] != 0x43 || heap_c[62] != 0x4c ||
         !kfree(heap_b) || kfree(heap_b) ||
         !kfree(heap_a)) {
-        serial_write("HEAP_SELFTEST_FAILED\n");
+        serial_write("HEAP_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
 
@@ -1121,7 +774,7 @@ void _start(void) {
     if (heap_d == 0 || heap_large == 0 ||
         ((uintptr_t)heap_d & 15U) != 0 ||
         ((uintptr_t)heap_large & 15U) != 0) {
-        serial_write("HEAP_SELFTEST_FAILED\n");
+        serial_write("HEAP_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
     heap_d[0] = 0x5d; heap_d[299] = 0x5e;
@@ -1132,10 +785,10 @@ void _start(void) {
         kfree(0) || kmalloc(0) != 0 ||
         kmalloc(HEAP_MAX_BYTES) != 0 ||
         heap_free_bytes() < 60000) {
-        serial_write("HEAP_SELFTEST_FAILED\n");
+        serial_write("HEAP_SELFTEST_FAILED\\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
-    serial_write("HEAP_SELFTEST_OK\n");
+    serial_write("HEAP_SELFTEST_OK\\n");
 
     if (fb_console_init()) {
         framebuffer_active = 1;
@@ -1158,10 +811,9 @@ void _start(void) {
     for (;;) {
         if (!pit_irq_reported && timer_ticks != 0) {
             pit_irq_reported = 1;
-            serial_write("PIT_IRQ0_DELIVERED\n");
+            serial_write("PIT_IRQ0_DELIVERED\\n");
         }
         keyboard_poll();
-        network_poll();
         if (framebuffer_active) cursor_blink_poll();
         __asm__ volatile ("pause");
     }
