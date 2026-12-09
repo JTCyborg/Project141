@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "limine.h"
+#include "pmm.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -637,6 +638,33 @@ void _start(void) {
     } else {
         serial_write("Memory map: response unavailable\n");
     }
+
+    if (pmm_init(memmap_request.response) != 0) {
+        serial_write("PMM_INIT_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("PMM_READY managed_pages=");
+    serial_hex(pmm_managed_pages());
+    serial_write(" free_pages=");
+    serial_hex(pmm_free_pages());
+    serial_write(" max_phys=");
+    serial_hex(PMM_MAX_PHYS);
+    serial_write("\\n");
+
+    uint64_t pmm_free_before = pmm_free_pages();
+    uint64_t pmm_page_a = pmm_alloc_page();
+    uint64_t pmm_page_b = pmm_alloc_page();
+    if (pmm_page_a == 0 || pmm_page_b == 0 ||
+        pmm_page_a == pmm_page_b ||
+        (pmm_page_a & (PMM_PAGE_SIZE - 1)) != 0 ||
+        (pmm_page_b & (PMM_PAGE_SIZE - 1)) != 0 ||
+        !pmm_free_page(pmm_page_a) ||
+        !pmm_free_page(pmm_page_b) ||
+        pmm_free_pages() != pmm_free_before) {
+        serial_write("PMM_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("PMM_SELFTEST_OK\\n");
 
     if (fb_console_init()) {
         framebuffer_active = 1;
