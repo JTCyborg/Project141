@@ -69,17 +69,18 @@ The initial PMM lives in `os/memory/pmm.c`. It uses a 2-bit state per 4 KiB fram
 
 The initial VMM lives in `os/memory/vmm.c`. It requests Limine's HHDM, reads the active CR3 root, selects an unused high-half PML4 slot, and creates lower-level page tables from PMM frames. It supports 4 KiB page map, unmap and virtual-to-physical translation in its own reserved virtual region. The BIOS/UEFI smoke test maps a physical frame, writes and reads a pattern through the virtual address, checks the translation, unmaps the page and frees the data frame. CI requires `VMM_READY` and `VMM_SELFTEST_OK`.
 
-These are still early bring-up facilities. PMM/VMM are single-core and have no locking, no user mappings, no NX/W^X policy, no huge pages, no intermediate page-table reclamation, and no release of ACPI/bootloader-reclaimable memory. The VMM test leaves its intermediate page-table frames allocated by design. The kernel does not yet schedule tasks and has no user mode, PCI enumeration, storage, filesystem, network stack, USB HID, APIC/IOAPIC or production installer. The keyboard prompt is only a diagnostic interface, not the project's main development target.
+The initial kernel heap lives in `os/memory/heap.c`. It maps physical frames on demand into a dedicated range within the VMM region, starts with 16 pages, grows in page multiples up to 64 MiB, aligns allocations to 16 bytes, uses first-fit search, splits large free blocks and coalesces adjacent free blocks. `kfree` rejects null, out-of-range, invalid-header and double-free pointers. BIOS/UEFI tests exercise aligned allocations, data integrity, coalescing, dynamic growth with a 70 KiB request, and invalid/oversized requests; CI requires `HEAP_READY` and `HEAP_SELFTEST_OK`.
+
+These are still early bring-up facilities. PMM/VMM/heap are single-core and have no locking, no user mappings, no NX/W^X policy, no huge pages, no intermediate page-table reclamation, and no release of ACPI/bootloader-reclaimable memory. The heap does not shrink or return pages to PMM. The kernel does not yet schedule tasks and has no user mode, PCI enumeration, storage, filesystem, network stack, USB HID, APIC/IOAPIC or production installer. The keyboard prompt is only a diagnostic interface, not the project's main development target.
 
 ## 5. Next kernel milestones
 
-1. **Kernel heap (next):** implement aligned allocation/free on top of PMM/VMM, with split/coalesce behavior, overflow checks and allocator tests.
-2. **VMM hardening:** permissions (including NX where supported), mapping conflict checks, page-table reclamation and page-fault diagnostics.
-3. **Platform discovery:** parse ACPI tables, enumerate PCI/PCIe devices, then introduce an appropriate interrupt controller (APIC/IOAPIC) and timer abstraction.
-4. **Execution model:** kernel threads, context switching, scheduler, user mode and system calls.
-5. **I/O foundation:** storage drivers, block layer, VFS and filesystem.
-6. **Network and bootstrap agent:** Ethernet and network stack, authenticated remote protocol and constrained local agent.
-7. **Installer and OS services:** signed artifacts, safe partition preview, device-bound authorization, installation, recovery and health reporting.
+1. **VMM and heap hardening (next):** page permissions and NX/W^X where supported, page-fault diagnostics, page-table reclamation, heap shrink and stronger allocator tests.
+2. **Platform discovery:** parse ACPI tables, enumerate PCI/PCIe devices, then introduce an appropriate interrupt controller (APIC/IOAPIC) and timer abstraction.
+3. **Execution model:** kernel threads, context switching, scheduler, user mode and system calls.
+4. **I/O foundation:** storage drivers, block layer, VFS and filesystem.
+5. **Network and bootstrap agent:** Ethernet and network stack, authenticated remote protocol and constrained local agent.
+6. **Installer and OS services:** signed artifacts, safe partition preview, device-bound authorization, installation, recovery and health reporting.
 
 The immediate implementation target is PMM; the console will receive only maintenance-level changes while it remains useful for diagnostics.
 
