@@ -4,6 +4,7 @@
 #include "vmm.h"
 #include "heap.h"
 #include "acpi.h"
+#include "pci.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -736,6 +737,37 @@ void _start(void) {
     serial_hex(acpi_info->has_legacy_pic);
     serial_write("\\n");
     serial_write("ACPI_MADT_READY\\n");
+
+    if (pci_init() != 0) {
+        serial_write("PCI_INIT_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    const struct pci_scan_info *pci_info = pci_get_scan_info();
+    serial_write("PCI_SCAN_READY devices=");
+    serial_hex(pci_info->device_count);
+    serial_write(" network_controllers=");
+    serial_hex(pci_info->network_controller_count);
+    serial_write(" virtio_net=");
+    serial_hex(pci_info->virtio_network_count);
+    serial_write("\\n");
+    if (pci_info->has_virtio_network) {
+        const struct pci_device_info *net = &pci_info->first_virtio_network;
+        serial_write("VIRTIO_NET_FOUND BDF=");
+        serial_hex(((uint64_t)net->bus << 8) |
+                   ((uint64_t)net->device << 3) | net->function);
+        serial_write(" vendor=");
+        serial_hex(net->vendor_id);
+        serial_write(" device=");
+        serial_hex(net->device_id);
+        serial_write(" class=");
+        serial_hex(((uint64_t)net->class_code << 16) |
+                   ((uint64_t)net->subclass << 8) |
+                   net->programming_interface);
+        serial_write("\\n");
+    } else {
+        serial_write("VIRTIO_NET_NOT_FOUND (PCI enumeration only; no NIC driver yet)\\n");
+    }
+
 
     if (heap_init() != 0) {
         serial_write("HEAP_INIT_FAILED\\n");
