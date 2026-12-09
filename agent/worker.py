@@ -28,7 +28,7 @@ def main():
     ap.add_argument("--source",type=Path,default=Path.cwd())
     ap.add_argument("--workspace",type=Path,required=True,help="new isolated copy; existing folders are never overwritten")
     ap.add_argument("--iterations",type=int,default=3)
-    ap.add_argument("--goal",default="Develop Project141's BIOS/UEFI bootstrap environment with an embedded AI agent connected to the local model; make concrete source changes, build and test them.")
+    ap.add_argument("--goal",default="Using the supplied repository files, create bootstrap/AGENT-IMPLEMENTATION-PLAN.md. This document must turn the existing Project141 architecture and Agent API v1 into a concrete, dependency-ordered implementation plan for the native x86-64 bootstrap agent: runtime constraints, boot handoff, network prerequisites, HTTP/TLS transport, session protocol, bounded job/patch exchange, build/test feedback, persistence/recovery, security boundaries, and measurable acceptance tests. Clearly separate existing code from proposed work. Do not merely say files are inaccessible. Return the complete new Markdown file and no unrelated edits.")
     args=ap.parse_args()
     if not 1<=args.iterations<=10: ap.error("--iterations must be 1..10")
     src,dst=args.source.resolve(),args.workspace.resolve()
@@ -56,18 +56,16 @@ def main():
     if not isinstance(sid,str) or not isinstance(token,str): raise RuntimeError("session credentials missing")
     for n in range(1,args.iterations+1):
         manifest=[]; total=0
-        for rootname in ("README.md","docs","protocol","bootstrap","os","tests"):
-            root=dst/rootname
-            files=[root] if root.is_file() else sorted(root.rglob("*")) if root.is_dir() else []
-            for f in files:
-                if not f.is_file(): continue
-                rel=f.relative_to(dst).as_posix()
-                if not allowed(rel) or f.stat().st_size>32768: continue
-                try: data=f.read_text(encoding="utf-8")
-                except (UnicodeError,OSError): continue
-                size=len(data.encode())
-                if len(manifest)>=80 or total+size>512*1024: break
-                manifest.append({"path":rel,"content":data}); total+=size
+        # Small, deliberately selected context: this 4B local model performs better
+        # with the mission and native-agent contract than with a dump of the whole tree.
+        priority=("README.md","docs/ARCHITECTURE.md","bootstrap/README.md","protocol/AGENT-API-v1.md")
+        for rel in priority:
+            f=dst/Path(*PurePosixPath(rel).parts)
+            if not f.is_file() or not allowed(rel) or f.stat().st_size>32768: continue
+            try: data=f.read_text(encoding="utf-8")
+            except (UnicodeError,OSError): continue
+            size=len(data.encode("utf-8"))
+            manifest.append({"path":rel,"content":data}); total+=size
         if not manifest:
             raise RuntimeError("workspace manifest is empty; no eligible source/documentation files were found")
         print(f"Workspace manifest: {len(manifest)} files, {total} UTF-8 bytes")
