@@ -200,7 +200,13 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     last_error = "unknown"
     last_preview = ""
     for attempt in range(2):
+        # Qwen3.5 is a reasoning model. In Ollama's OpenAI-compatible API,
+        # reasoning_effort="none" disables hidden thinking-token generation so
+        # the limited context/output budget is spent on the requested JSON.
+        # Override only when a different model explicitly needs reasoning.
+        reasoning_effort = os.environ.get("PROJECT141_REASONING_EFFORT", "none")
         payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 8192,
+            "reasoning_effort": reasoning_effort,
             "messages": messages, "response_format": {"type": "json_object"}}
         req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
                                      headers=headers, method="POST")
