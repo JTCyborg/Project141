@@ -73,6 +73,16 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
+    if ! grep -q "HEAP_READY" "$log"; then
+        echo "$name: kernel heap initialization marker not found" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "HEAP_SELFTEST_OK" "$log"; then
+        echo "$name: kernel heap self-test failed" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
     if ! grep -q "VMM_SELFTEST_OK" "$log"; then
         echo "$name: virtual mapping self-test failed" >&2
         cat "$log" >&2 || true
