@@ -5,6 +5,7 @@
 #include "heap.h"
 #include "acpi.h"
 #include "pci.h"
+#include "virtio_net.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -783,9 +784,30 @@ void _start(void) {
                    net->programming_interface);
         serial_write("\\n");
     } else {
-        serial_write("VIRTIO_NET_NOT_FOUND (PCI enumeration only; no NIC driver yet)\\n");
+        serial_write("VIRTIO_NET_NOT_FOUND\\n");
     }
 
+    if (pci_info->has_virtio_network) {
+        int net_result = virtio_net_init(&pci_info->first_virtio_network);
+        if (net_result == 0) {
+            const struct virtio_net_info *net = virtio_net_get_info();
+            serial_write("VIRTIO_NET_TRANSPORT_READY IO_BASE=");
+            serial_hex(net->io_base);
+            serial_write(" MAC=");
+            for (uint32_t i = 0; i < 6; ++i) {
+                if (i != 0) serial_write(":");
+                serial_hex(net->mac[i]);
+            }
+            serial_write(" HOST_FEATURES=");
+            serial_hex(net->host_features);
+            serial_write("\\n");
+            serial_write("VIRTIO_NET_QUEUES_NOT_INITIALIZED\\n");
+        } else {
+            serial_write("VIRTIO_NET_INIT_FAILED code=");
+            serial_hex((uint64_t)(uint32_t)(-net_result));
+            serial_write("\\n");
+        }
+    }
 
     if (heap_init() != 0) {
         serial_write("HEAP_INIT_FAILED\\n");
