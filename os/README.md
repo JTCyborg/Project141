@@ -76,3 +76,8 @@ Current limitations: single-core only (no allocator locks), no heap shrinking or
 6. Installer, signed artifacts, recovery and device-bound authorization.
 
 No compatibility or feature claim should be made until implemented and tested.
+
+
+## ACPI platform discovery
+
+The kernel obtains the RSDP from Limine and parses the ACPI root table and MADT. RSDP, root-table and MADT checksums are validated before the topology is accepted. The current report includes the local APIC address, processor records, IOAPIC records, interrupt-source overrides and legacy-PIC compatibility. This is discovery only: APIC/IOAPIC registers are not enabled or modified yet.
