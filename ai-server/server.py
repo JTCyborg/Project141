@@ -88,6 +88,76 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
         raise ApiError(502, "model_returned_invalid_response") from exc
 
 
+ITERATION_PROMPT = """You are the autonomous software engineer for Project141. Mission: build a bootable bootstrap environment for a blank x86-64 computer (BIOS/UEFI), containing an AI agent that connects to a separately hosted local model; that agent must create, build, test and prepare a complete OS. Do not design a Windows compatibility layer. Windows is only the development host, never infer target hardware from it.
+
+You receive a bounded workspace manifest containing current text files. Propose a small, concrete implementation increment by returning JSON only:
+{"summary":"...","files":[{"path":"relative/path","content":"complete UTF-8 file content"}],"jobs":["python-tests","wsl-build"]}
+Files are complete replacements, not diffs. Return at most 5 files and 160 KiB total. Do not return binary files, shell commands, executable scripts intended to run outside the allow-listed jobs, secrets, or physical-disk operations. Do not overwrite the agent worker or gateway. Use only jobs from python-tests and wsl-build. If no safe useful change is possible, return files=[] and jobs=[] with an explanation. Inspect the supplied manifest before proposing edits. The host agent will apply changes in an isolated copy and run only the named allow-listed jobs."""
+
+
+def validate_iteration(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or not isinstance(value.get("summary"), str):
+        raise ApiError(502, "invalid_iteration_summary")
+    files, jobs = value.get("files"), value.get("jobs", [])
+    if not isinstance(files, list) or len(files) > 5 or not isinstance(jobs, list):
+        raise ApiError(502, "invalid_iteration_fields")
+    total, seen, checked = 0, set(), []
+    allowed_roots = ("README.md", "docs/", "protocol/", "bootstrap/", "os/", "tests/")
+    allowed_ext = {".md", ".c", ".h", ".S", ".sh", ".py", ".yml", ".yaml", ".json", ".ld", ".conf", ".txt"}
+    import posixpath
+    for item in files:
+        if not isinstance(item, dict):
+            raise ApiError(502, "invalid_file_change")
+        path, content = item.get("path"), item.get("content")
+        if not isinstance(path, str) or not isinstance(content, str):
+            raise ApiError(502, "invalid_file_change")
+        normalized = posixpath.normpath(path)
+        if (normalized != path or path.startswith("/") or path.startswith("../")
+                or "\\" in path or not any(path == root or path.startswith(root) for root in allowed_roots)
+                or posixpath.splitext(path)[1] not in allowed_ext
+                or path in seen or len(content.encode("utf-8")) > 65536):
+            raise ApiError(502, "file_change_path_or_size_rejected")
+        if path.startswith(("agent/", "ai-server/")):
+            raise ApiError(502, "agent_and_gateway_are_protected")
+        seen.add(path)
+        total += len(content.encode("utf-8"))
+        if total > 160 * 1024:
+            raise ApiError(502, "iteration_changes_too_large")
+        checked.append({"path": path, "content": content})
+    allowed_jobs = {"python-tests", "wsl-build"}
+    if any(job not in allowed_jobs for job in jobs) or len(set(jobs)) != len(jobs):
+        raise ApiError(502, "unsupported_iteration_job")
+    return {"summary": value["summary"][:4000], "files": checked, "jobs": jobs}
+
+
+def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]]) -> dict[str, Any]:
+    payload = {"model": MODEL_NAME, "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": ITERATION_PROMPT},
+            {"role": "user", "content": json.dumps(
+                {"goal": goal, "hardware_inventory": inventory,
+                 "workspace_manifest": manifest}, ensure_ascii=False)},
+        ], "response_format": {"type": "json_object"}}
+    headers = {"Content-Type": "application/json"}
+    if MODEL_API_KEY:
+        headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=300) as response:
+            raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
+        content = raw["choices"][0]["message"]["content"]
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        return validate_iteration(json.loads(content))
+    except ApiError:
+        raise
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ApiError(502, "model_returned_invalid_iteration") from exc
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Project141-AI-Gateway/0.1"
 
@@ -163,6 +233,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"protocol_version": "1",
                     "device_id": session["device_id"], "plan": plan,
                     "execution_status": "proposal_only"})
+                return
+            if self.path == "/v1/agent/iteration":
+                session = self.authenticate(body)
+                goal = body.get("goal")
+                manifest = body.get("workspace_manifest")
+                if not isinstance(goal, str) or not goal.strip() or len(goal) > 8000:
+                    raise ApiError(400, "invalid_goal")
+                if not isinstance(manifest, list) or len(manifest) > 80:
+                    raise ApiError(400, "invalid_workspace_manifest")
+                manifest_size = len(json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
+                if manifest_size > 512 * 1024:
+                    raise ApiError(413, "workspace_manifest_too_large")
+                for entry in manifest:
+                    if (not isinstance(entry, dict) or not isinstance(entry.get("path"), str)
+                            or not isinstance(entry.get("content"), str)
+                            or len(entry["content"].encode("utf-8")) > 32768):
+                        raise ApiError(400, "invalid_workspace_manifest_entry")
+                iteration = model_iteration(goal.strip(), session["inventory"], manifest)
+                self.send_json(200, {"protocol_version": "1",
+                    "device_id": session["device_id"], "iteration": iteration,
+                    "execution_status": "bounded_change_set"})
                 return
             if self.path == "/v1/agent/report":
                 session = self.authenticate(body)
