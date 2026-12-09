@@ -164,35 +164,64 @@ def decode_model_object(content: Any, finish_reason: Any = None) -> dict[str, An
 
 
 def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]]) -> dict[str, Any]:
-    payload = {"model": MODEL_NAME, "temperature": 0.1,
-        "messages": [
-            {"role": "system", "content": ITERATION_PROMPT},
-            {"role": "user", "content": json.dumps(
-                {"goal": goal, "hardware_inventory": inventory,
-                 "workspace_manifest": manifest}, ensure_ascii=False)},
-        ], "response_format": {"type": "json_object"}}
+    """Ask the model for a bounded change set; repair one schema-invalid response."""
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
-    req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=300) as response:
-            raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
-        choices = raw.get("choices")
-        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise ApiError(502, "model_iteration_missing_choices")
-        message = choices[0].get("message")
-        if not isinstance(message, dict):
-            raise ApiError(502, "model_iteration_missing_message")
-        value = decode_model_object(message.get("content"), choices[0].get("finish_reason"))
-        return validate_iteration(value)
-    except ApiError:
-        raise
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise ApiError(502, "model_iteration_invalid_response: " + str(exc)) from exc
+    messages = [
+        {"role": "system", "content": ITERATION_PROMPT +
+            "\\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object."},
+        {"role": "user", "content": json.dumps(
+            {"goal": goal, "hardware_inventory": inventory,
+             "workspace_manifest": manifest}, ensure_ascii=False)},
+    ]
+    last_error = "unknown"
+    last_preview = ""
+    for attempt in range(2):
+        payload = {"model": MODEL_NAME, "temperature": 0.0,
+            "messages": messages, "response_format": {"type": "json_object"}}
+        req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
+                                     headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=300) as response:
+                raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
+            choices = raw.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ApiError(502, "model_iteration_missing_choices")
+            choice = choices[0]
+            message = choice.get("message")
+            if not isinstance(message, dict):
+                raise ApiError(502, "model_iteration_missing_message")
+            content = message.get("content")
+            last_preview = str(content)[:700].replace("\\n", " ")
+            value = decode_model_object(content, choice.get("finish_reason"))
+            try:
+                return validate_iteration(value)
+            except ApiError as exc:
+                last_error = exc.message
+                if attempt == 0:
+                    messages.append({"role": "assistant", "content": json.dumps(value, ensure_ascii=False)})
+                    messages.append({"role": "user", "content":
+                        "Your previous JSON was rejected: " + last_error +
+                        ". Return a corrected complete JSON object now. Required schema: " +
+                        '{"summary":"non-empty string","files":[],"jobs":[]}. ' +
+                        "If you cannot make a safe change, use empty files and jobs, but summary must still be a plain string."})
+                    continue
+                raise ApiError(502, "model_iteration_schema_rejected:" + last_error +
+                               "; response_preview=" + last_preview) from exc
+        except ApiError as exc:
+            if attempt == 0 and not str(exc.message).startswith("model_backend_unavailable"):
+                last_error = exc.message
+                messages.append({"role": "user", "content":
+                    "The previous response could not be parsed (" + last_error +
+                    "). Return exactly one valid JSON object with string summary, array files, and array jobs."})
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise ApiError(502, "model_iteration_invalid_response: " + str(exc)) from exc
+    raise ApiError(502, "model_iteration_failed:" + last_error + "; response_preview=" + last_preview)
 
 
 class Handler(BaseHTTPRequestHandler):
