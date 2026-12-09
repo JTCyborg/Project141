@@ -7,8 +7,8 @@ echo  Project141 - update from GitHub
 echo ==========================================
 echo.
 
-set "REPO=%~dp0"
 set "BRANCH=feature/bootstrap-architecture"
+set "REPO=%~dp0"
 
 where git >nul 2>nul
 if errorlevel 1 (
@@ -17,10 +17,27 @@ if errorlevel 1 (
     goto :fail
 )
 
+rem If this BAT was downloaded outside the repository, try the usual local path.
 git -C "%REPO%" rev-parse --is-inside-work-tree >nul 2>nul
 if errorlevel 1 (
-    echo ERROR: This BAT file is not inside a Git working tree.
-    echo Put Update-Project141.bat in the Project141 repository root.
+    if exist "C:\Temp\trdos\141\.git" set "REPO=C:\Temp\trdos\141"
+)
+
+rem If the repository is elsewhere, ask for its location.
+git -C "%REPO%" rev-parse --is-inside-work-tree >nul 2>nul
+if errorlevel 1 (
+    echo The BAT file is not inside the Project141 repository.
+    echo Enter the full path to your local Project141 folder.
+    echo Example: C:\Temp\trdos\141
+    set "REPO="
+    set /p "REPO=Project141 folder: "
+    if not defined REPO goto :fail
+)
+
+git -C "%REPO%" rev-parse --is-inside-work-tree >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: The specified folder is not a Git working tree:
+    echo "%REPO%"
     goto :fail
 )
 
@@ -38,12 +55,14 @@ git -C "%REPO%" diff --cached --quiet
 if errorlevel 1 goto :dirty
 for /f "delims=" %%F in ('git -C "%REPO%" ls-files --others --exclude-standard') do goto :dirty
 
+echo.
+echo Repository: "%REPO%"
 echo [1/2] Fetching and applying GitHub updates...
 git -C "%REPO%" pull --ff-only origin "%BRANCH%"
 if errorlevel 1 (
     echo.
     echo ERROR: Git update failed.
-    echo No automatic reset, clean, or overwrite was performed.
+    echo No reset, clean, or overwrite was performed.
     goto :fail
 )
 
