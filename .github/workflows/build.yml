@@ -1,0 +1,41 @@
+name: Project141 build
+
+on:
+  push:
+    branches:
+      - main
+      - feature/bootstrap-architecture
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make curl xorriso
+
+      - name: Build x86-64 kernel and hybrid boot ISO
+        run: make
+
+      - name: Verify kernel ELF
+        run: |
+          file build/out/kernel.elf
+          readelf -h build/out/kernel.elf
+          readelf -l build/out/kernel.elf
+
+      - name: Upload boot artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: project141-boot-prototype
+          path: |
+            build/out/kernel.elf
+            build/out/project141.iso
+            build/out/SHA256SUMS
