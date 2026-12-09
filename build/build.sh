@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# This script is checked out with LF endings via the repository .gitattributes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
