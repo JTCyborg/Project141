@@ -474,7 +474,9 @@ static void network_dhcp_start(void) {
     const struct virtio_net_info *net = virtio_net_get_info();
     if (net == 0 || !net->queues_ready) return;
 
-    uint8_t frame[320] = {0};
+    uint8_t frame[320];
+    volatile uint8_t *frame_bytes = frame;
+    for (uint32_t i = 0; i < sizeof(frame); ++i) frame_bytes[i] = 0;
     for (uint32_t i = 0; i < 6; ++i) {
         frame[i] = 0xff;
         frame[6 + i] = net->mac[i];
