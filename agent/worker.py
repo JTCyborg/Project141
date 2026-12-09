@@ -44,6 +44,10 @@ def main():
     if staging.exists(): raise RuntimeError(f"unfinished copy exists; remove it first: {staging}")
     try:
         shutil.copytree(src,staging,ignore=ignored)
+        base_commit=subprocess.run(["git","-C",str(src),"rev-parse","HEAD"],
+            capture_output=True,text=True,check=True).stdout.strip()
+        if len(base_commit)!=40: raise RuntimeError("could not identify source Git commit")
+        (staging/".project141-base-commit").write_text(base_commit+"\n",encoding="ascii")
         os.replace(staging,dst)
     except Exception:
         if staging.exists(): shutil.rmtree(staging,ignore_errors=True)
