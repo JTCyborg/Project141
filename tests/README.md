@@ -2,12 +2,20 @@
 
 Every milestone must include repeatable tests and a clear statement of what has and has not been validated.
 
-## Initial test environments
+## Current automated tests
+
+`tests/run-qemu-smoke.sh` boots the generated hybrid ISO twice:
+- QEMU with SeaBIOS (legacy BIOS path).
+- QEMU with OVMF (UEFI x86-64 path).
+
+Both runs must emit `PROJECT141_BOOT_OK` through the emulated COM1 serial port. The kernel intentionally halts; the test harness treats the QEMU timeout as expected and checks the captured log.
+
+## Required test environments
 
 - QEMU + OVMF for x86-64 UEFI.
 - QEMU + SeaBIOS for legacy BIOS.
 - Serial output captured as test artifacts.
-- Host-side unit tests for protocol parsing, manifest validation, authorization and boot-info validation.
+- Host-side unit tests for protocol parsing, manifest validation, authorization and boot-info validation (planned).
 
 ## Required safety tests
 
