@@ -97,6 +97,39 @@ class AgentApiTests(unittest.TestCase):
             fake.server_close()
             thread.join(timeout=2)
 
+    def test_validate_iteration_accepts_bounded_source_file(self):
+        value = server.validate_iteration({
+            "summary": "Add a small documentation update",
+            "files": [{"path": "docs/agent-loop.md", "content": "# Agent loop\\n"}],
+            "jobs": ["python-tests"],
+        })
+        self.assertEqual(value["files"][0]["path"], "docs/agent-loop.md")
+        self.assertEqual(value["jobs"], ["python-tests"])
+
+    def test_validate_iteration_rejects_escape_and_arbitrary_jobs(self):
+        with self.assertRaises(server.ApiError):
+            server.validate_iteration({"summary": "bad",
+                "files": [{"path": "../outside.py", "content": "x"}], "jobs": []})
+        with self.assertRaises(server.ApiError):
+            server.validate_iteration({"summary": "bad",
+                "files": [], "jobs": ["run-shell"]})
+
+    def test_agent_iteration_endpoint(self):
+        status, session = self.post("/v1/sessions", {"device_id": "worker-test", "inventory": {}})
+        self.assertEqual(status, 201)
+        with patch.object(server, "model_iteration", return_value={
+            "summary": "Inspect workspace",
+            "files": [{"path": "docs/agent-loop.md", "content": "# Loop\\n"}],
+            "jobs": ["python-tests"],
+        }):
+            status, response = self.post("/v1/agent/iteration", {
+                "session_id": session["session_id"], "session_token": session["session_token"],
+                "goal": "Improve the agent loop",
+                "workspace_manifest": [{"path": "README.md", "content": "# Project141"}]})
+        self.assertEqual(status, 200)
+        self.assertEqual(response["execution_status"], "bounded_change_set")
+        self.assertEqual(response["iteration"]["jobs"], ["python-tests"])
+
     def test_invalid_token_rejected(self):
         status, session = self.post("/v1/sessions", {"device_id": "qemu-test", "inventory": {}})
         self.assertEqual(status, 201)
