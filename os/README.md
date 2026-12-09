@@ -30,15 +30,26 @@ Implemented in this branch:
 
 The current interrupt stage is deliberately limited to legacy PIC IRQ0/IRQ1. APIC/IOAPIC, USB HID, SMP and a general driver framework are not implemented. The minimal console is a diagnostic interface, not a product milestone.
 
+## Kernel milestone 3: physical memory manager (PMM)
+
+Implemented in this branch and validated by BIOS/UEFI QEMU smoke tests:
+- 2-bit-per-frame bitmap representing reserved, free and allocated 4 KiB physical frames;
+- 64 GiB physical-address ceiling (frames above the ceiling are intentionally ignored);
+- only fully aligned pages in Limine `USABLE` memory-map entries are eligible;
+- first MiB is excluded; all non-usable map types, including bootloader-reclaimable and ACPI-reclaimable memory, remain reserved;
+- allocation returns distinct page-aligned physical addresses; free rejects unaligned, out-of-range, non-allocated and double-free requests;
+- managed/free-page accounting and a boot-time two-page allocate/free self-test.
+
+Current limitations: this is an early single-core allocator with no lock, no SMP safety, no page-table mapping API and no reclamation of reserved/reclaimable memory. The self-test validates allocator bookkeeping, not arbitrary physical-memory access.
+
 ## Next kernel milestones
 
-1. **PMM:** validate the bootloader memory map, reserve kernel/bootloader-owned regions, implement page-frame allocation/free and memory accounting.
-2. **VMM:** page-table management, virtual mapping/unmapping, permissions and page-fault handling.
-3. Kernel heap (`kmalloc`/`kfree`) built on PMM/VMM.
-4. ACPI parsing, APIC/IOAPIC and PCI/PCIe enumeration.
-5. Kernel threads, context switching, scheduler, user mode and system calls.
-6. Block-device layer, storage drivers, VFS and filesystem.
-7. Ethernet/network stack and constrained bootstrap-agent communication.
-8. Installer, signed artifacts, recovery and device-bound authorization.
+1. **VMM:** page-table management, virtual mapping/unmapping, permissions and page-fault handling, with an explicit mapping contract for PMM frames.
+2. Kernel heap (`kmalloc`/`kfree`) built on PMM/VMM.
+3. ACPI parsing, APIC/IOAPIC and PCI/PCIe enumeration.
+4. Kernel threads, context switching, scheduler, user mode and system calls.
+5. Block-device layer, storage drivers, VFS and filesystem.
+6. Ethernet/network stack and constrained bootstrap-agent communication.
+7. Installer, signed artifacts, recovery and device-bound authorization.
 
 No compatibility or feature claim should be made until implemented and tested.
