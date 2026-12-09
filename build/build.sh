@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="$ROOT/build/out"
+TOOLS_DIR="$ROOT/build/tools"
+LIMINE_DIR="$TOOLS_DIR/limine"
+LIMINE_VERSION="12.11.3"
+LIMINE_SHA256="1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6"
+LIMINE_ARCHIVE="$TOOLS_DIR/limine-binary.tar.gz"
+
+for tool in clang ld.lld curl tar sha256sum xorriso; do
+    command -v "$tool" >/dev/null 2>&1 || {
+        echo "Missing required tool: $tool" >&2
+        exit 1
+    }
+done
+
+mkdir -p "$BUILD_DIR" "$TOOLS_DIR"
+
+if [[ ! -x "$LIMINE_DIR/limine" ]]; then
+    rm -rf "$LIMINE_DIR"
+    mkdir -p "$LIMINE_DIR"
+    curl --fail --location --retry 3 \
+      "https://github.com/Limine-Bootloader/Limine/releases/download/v${LIMINE_VERSION}/limine-binary.tar.gz" \
+      --output "$LIMINE_ARCHIVE"
+    echo "${LIMINE_SHA256}  ${LIMINE_ARCHIVE}" | sha256sum --check -
+    tar -xzf "$LIMINE_ARCHIVE" -C "$LIMINE_DIR" --strip-components=1
+fi
+
+if [[ ! -x "$LIMINE_DIR/limine" ]]; then
+    echo "Limine host utility not found in the pinned binary archive." >&2
+    find "$LIMINE_DIR" -maxdepth 3 -type f -print >&2
+    exit 1
+fi
+
+mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot"
+clang --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
+  -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
+  -mno-red-zone -mcmodel=kernel -mno-mmx -mno-sse -mno-sse2 \
+  -I"$ROOT/os/kernel" -c "$ROOT/os/kernel/kernel.c" \
+  -o "$BUILD_DIR/obj/kernel.o"
+
+ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
+  -T "$ROOT/os/kernel/linker.ld" \
+  "$BUILD_DIR/obj/kernel.o" -o "$BUILD_DIR/kernel.elf"
+
+mkdir -p "$BUILD_DIR/iso_root/boot"
+cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
+cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
+
+for asset in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin; do
+    if [[ ! -f "$LIMINE_DIR/$asset" ]]; then
+        echo "Required Limine asset missing: $asset" >&2
+        exit 1
+    fi
+    cp "$LIMINE_DIR/$asset" "$BUILD_DIR/iso_root/$asset"
+done
+
+xorriso -as mkisofs \
+  -b limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
+  --efi-boot limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
+  --protective-msdos-label "$BUILD_DIR/iso_root" \
+  -o "$BUILD_DIR/project141.iso"
+
+"$LIMINE_DIR/limine" bios-install "$BUILD_DIR/project141.iso"
+sha256sum "$BUILD_DIR/kernel.elf" "$BUILD_DIR/project141.iso" \
+  > "$BUILD_DIR/SHA256SUMS"
+
+echo "Build complete:"
+echo "  Kernel: $BUILD_DIR/kernel.elf"
+echo "  ISO:    $BUILD_DIR/project141.iso"
+echo "  Hashes: $BUILD_DIR/SHA256SUMS"
