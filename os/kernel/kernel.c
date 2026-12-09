@@ -74,8 +74,204 @@ static volatile struct limine_memmap_request memmap_request = {
     .response = 0
 };
 
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_framebuffer_request framebuffer_request = {
+    .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
+    .revision = 0,
+    .response = 0
+};
+
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end_marker[2] = LIMINE_REQUESTS_END_MARKER;
+
+/* A compact 5x7 uppercase bitmap font. Each byte describes one vertical column. */
+static const char font_chars[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-/_+()[]?";
+static const uint8_t font_columns[][5] = {
+    {0x7e,0x11,0x11,0x11,0x7e}, {0x7f,0x49,0x49,0x49,0x36},
+    {0x3e,0x41,0x41,0x41,0x22}, {0x7f,0x41,0x41,0x22,0x1c},
+    {0x7f,0x49,0x49,0x49,0x41}, {0x7f,0x09,0x09,0x09,0x01},
+    {0x3e,0x41,0x49,0x49,0x7a}, {0x7f,0x08,0x08,0x08,0x7f},
+    {0x00,0x41,0x7f,0x41,0x00}, {0x20,0x40,0x41,0x3f,0x01},
+    {0x7f,0x08,0x14,0x22,0x41}, {0x7f,0x40,0x40,0x40,0x40},
+    {0x7f,0x02,0x0c,0x02,0x7f}, {0x7f,0x04,0x08,0x10,0x7f},
+    {0x3e,0x41,0x41,0x41,0x3e}, {0x7f,0x09,0x09,0x09,0x06},
+    {0x3e,0x41,0x51,0x21,0x5e}, {0x7f,0x09,0x19,0x29,0x46},
+    {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7f,0x01,0x01},
+    {0x3f,0x40,0x40,0x40,0x3f}, {0x1f,0x20,0x40,0x20,0x1f},
+    {0x3f,0x40,0x38,0x40,0x3f}, {0x63,0x14,0x08,0x14,0x63},
+    {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43},
+    {0x3e,0x51,0x49,0x45,0x3e}, {0x00,0x42,0x7f,0x40,0x00},
+    {0x42,0x61,0x51,0x49,0x46}, {0x21,0x41,0x45,0x4b,0x31},
+    {0x18,0x14,0x12,0x7f,0x10}, {0x27,0x45,0x45,0x45,0x39},
+    {0x3c,0x4a,0x49,0x49,0x30}, {0x01,0x71,0x09,0x05,0x03},
+    {0x36,0x49,0x49,0x49,0x36}, {0x06,0x49,0x49,0x29,0x1e},
+    {0x00,0x36,0x36,0x00,0x00}, {0x00,0x60,0x60,0x00,0x00},
+    {0x08,0x08,0x08,0x08,0x08}, {0x00,0x60,0x18,0x06,0x00},
+    {0x00,0x41,0x22,0x14,0x08}, {0x08,0x14,0x22,0x41,0x00},
+    {0x08,0x1c,0x2a,0x08,0x08}, {0x00,0x3e,0x41,0x00,0x00},
+    {0x00,0x41,0x3e,0x00,0x00}, {0x08,0x08,0x08,0x08,0x08},
+    {0x7f,0x41,0x41,0x41,0x7f}
+};
+
+struct framebuffer_console {
+    volatile uint32_t *pixels;
+    uint64_t width;
+    uint64_t height;
+    uint64_t pitch_pixels;
+    uint32_t scale;
+    uint32_t foreground;
+    uint32_t background;
+};
+
+static struct framebuffer_console fb;
+
+static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue) {
+    const struct limine_framebuffer *mode =
+        framebuffer_request.response->framebuffers[0];
+    uint32_t value = 0;
+    if (mode->red_mask_size != 0)
+        value |= ((uint32_t)(red >> (8 - mode->red_mask_size))) << mode->red_mask_shift;
+    if (mode->green_mask_size != 0)
+        value |= ((uint32_t)(green >> (8 - mode->green_mask_size))) << mode->green_mask_shift;
+    if (mode->blue_mask_size != 0)
+        value |= ((uint32_t)(blue >> (8 - mode->blue_mask_size))) << mode->blue_mask_shift;
+    return value;
+}
+
+static void fb_pixel(uint64_t x, uint64_t y, uint32_t color) {
+    if (x < fb.width && y < fb.height)
+        fb.pixels[y * fb.pitch_pixels + x] = color;
+}
+
+static void fb_fill(uint64_t x, uint64_t y, uint64_t width,
+                    uint64_t height, uint32_t color) {
+    if (x >= fb.width || y >= fb.height) return;
+    if (width > fb.width - x) width = fb.width - x;
+    if (height > fb.height - y) height = fb.height - y;
+    for (uint64_t row = 0; row < height; ++row) {
+        volatile uint32_t *dst = fb.pixels + (y + row) * fb.pitch_pixels + x;
+        for (uint64_t col = 0; col < width; ++col) dst[col] = color;
+    }
+}
+
+static void fb_char(uint64_t x, uint64_t y, char ch, uint32_t color) {
+    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+    if (ch == ' ') return;
+    uint32_t index = 0;
+    while (font_chars[index] != '\0' && font_chars[index] != ch) ++index;
+    if (font_chars[index] == '\0') index = (uint32_t)(sizeof(font_columns) / sizeof(font_columns[0])) - 1;
+    for (uint32_t col = 0; col < 5; ++col) {
+        for (uint32_t row = 0; row < 7; ++row) {
+            if ((font_columns[index][col] & (1u << row)) != 0)
+                fb_fill(x + col * fb.scale, y + row * fb.scale,
+                        fb.scale, fb.scale, color);
+        }
+    }
+}
+
+static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color) {
+    while (*text != '\0') {
+        fb_char(x, y, *text++, color);
+        x += 6 * fb.scale;
+    }
+}
+
+static void fb_console_init(void) {
+    if (framebuffer_request.response == 0 ||
+        framebuffer_request.response->framebuffer_count == 0 ||
+        framebuffer_request.response->framebuffers == 0) return;
+
+    const struct limine_framebuffer *mode =
+        framebuffer_request.response->framebuffers[0];
+    if (mode == 0 || mode->address == 0 || mode->bpp != 32 ||
+        mode->memory_model != LIMINE_FRAMEBUFFER_RGB ||
+        mode->width < 320 || mode->height < 200 ||
+        mode->pitch < mode->width * sizeof(uint32_t) ||
+        (mode->pitch % sizeof(uint32_t)) != 0) return;
+
+    fb.pixels = (volatile uint32_t *)mode->address;
+    fb.width = mode->width;
+    fb.height = mode->height;
+    fb.pitch_pixels = mode->pitch / sizeof(uint32_t);
+    fb.scale = mode->width >= 800 ? 2 : 1;
+    fb.background = rgb(10, 17, 30);
+    fb.foreground = rgb(220, 230, 242);
+
+    fb_fill(0, 0, fb.width, fb.height, fb.background);
+    fb_fill(0, 0, fb.width, 92 * fb.scale, rgb(20, 48, 82));
+    fb_fill(24 * fb.scale, 82 * fb.scale,
+            fb.width - 48 * fb.scale, 2 * fb.scale, rgb(49, 130, 206));
+
+    fb_text(24 * fb.scale, 20 * fb.scale, "PROJECT141", rgb(255, 255, 255));
+    fb_text(24 * fb.scale, 48 * fb.scale, "X86-64 BOOT ENVIRONMENT", rgb(170, 205, 238));
+    fb_text(24 * fb.scale, 116 * fb.scale, "KERNEL STARTED", rgb(95, 210, 160));
+}
+
+static void fb_u64(uint64_t x, uint64_t y, uint64_t value, uint32_t color) {
+    char digits[21];
+    uint32_t count = 0;
+    do {
+        digits[count++] = (char)('0' + (value % 10));
+        value /= 10;
+    } while (value != 0 && count < sizeof(digits));
+    for (uint32_t i = 0; i < count; ++i)
+        fb_char(x + i * 6 * fb.scale, y, digits[count - i - 1], color);
+}
+
+static void fb_show_boot_info(void) {
+    if (fb.pixels == 0) return;
+    const uint32_t label = rgb(135, 165, 198);
+    const uint32_t value = fb.foreground;
+    const uint32_t accent = rgb(95, 210, 160);
+    uint64_t x = 24 * fb.scale;
+    uint64_t y = 158 * fb.scale;
+    uint64_t line = 28 * fb.scale;
+
+    fb_text(x, y, "BOOTLOADER", label);
+    if (bootloader_request.response != 0) {
+        fb_text(x + 150 * fb.scale, y, bootloader_request.response->name, value);
+        fb_text(x + 150 * fb.scale + 90 * fb.scale, y,
+                bootloader_request.response->version, value);
+    } else {
+        fb_text(x + 150 * fb.scale, y, "UNAVAILABLE", value);
+    }
+
+    y += line;
+    fb_text(x, y, "FIRMWARE", label);
+    if (firmware_request.response != 0 &&
+        firmware_request.response->firmware_type == LIMINE_FIRMWARE_TYPE_X86BIOS) {
+        fb_text(x + 150 * fb.scale, y, "LEGACY BIOS", value);
+    } else if (firmware_request.response != 0 &&
+               firmware_request.response->firmware_type == LIMINE_FIRMWARE_TYPE_EFI64) {
+        fb_text(x + 150 * fb.scale, y, "UEFI X64", value);
+    } else {
+        fb_text(x + 150 * fb.scale, y, "OTHER OR UNKNOWN", value);
+    }
+
+    y += line;
+    fb_text(x, y, "MEMORY MAP ENTRIES", label);
+    if (memmap_request.response != 0)
+        fb_u64(x + 150 * fb.scale, y,
+               memmap_request.response->entry_count, value);
+    else
+        fb_text(x + 150 * fb.scale, y, "UNAVAILABLE", value);
+
+    y += line;
+    fb_text(x, y, "SERIAL CONSOLE", label);
+    fb_text(x + 150 * fb.scale, y, "COM1 115200 8N1", value);
+
+    y += 38 * fb.scale;
+    fb_fill(x, y, fb.width - 48 * fb.scale, 1 * fb.scale,
+            rgb(49, 72, 99));
+    y += 22 * fb.scale;
+    fb_text(x, y, "PROJECT141_BOOT_OK", accent);
+    y += line;
+    fb_text(x, y, "KERNEL HALTED SAFELY", accent);
+
+    fb_text(x, fb.height - 28 * fb.scale,
+            "FRAMEBUFFER ACTIVE - SERIAL COM1 ACTIVE", label);
+}
 
 __attribute__((noreturn))
 void _start(void) {
@@ -130,8 +326,11 @@ void _start(void) {
         serial_write("Memory map: response unavailable\n");
     }
 
+    fb_console_init();
+    fb_show_boot_info();
+
     serial_write("PROJECT141_BOOT_OK\n");
-    serial_write("Kernel milestone 1 complete; system halted safely.\n");
+    serial_write("Kernel milestone 2 framebuffer console active; system halted safely.\n");
 
     for (;;) {
         __asm__ volatile ("cli; hlt");
