@@ -177,10 +177,10 @@ static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color) {
     }
 }
 
-static void fb_console_init(void) {
+static int fb_console_init(void) {
     if (framebuffer_request.response == 0 ||
         framebuffer_request.response->framebuffer_count == 0 ||
-        framebuffer_request.response->framebuffers == 0) return;
+        framebuffer_request.response->framebuffers == 0) return 0;
 
     const struct limine_framebuffer *mode =
         framebuffer_request.response->framebuffers[0];
@@ -188,7 +188,7 @@ static void fb_console_init(void) {
         mode->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         mode->width < 320 || mode->height < 200 ||
         mode->pitch < mode->width * sizeof(uint32_t) ||
-        (mode->pitch % sizeof(uint32_t)) != 0) return;
+        (mode->pitch % sizeof(uint32_t)) != 0) return 0;
 
     fb.pixels = (volatile uint32_t *)mode->address;
     fb.width = mode->width;
@@ -206,6 +206,7 @@ static void fb_console_init(void) {
     fb_text(24 * fb.scale, 20 * fb.scale, "PROJECT141", rgb(255, 255, 255));
     fb_text(24 * fb.scale, 48 * fb.scale, "X86-64 BOOT ENVIRONMENT", rgb(170, 205, 238));
     fb_text(24 * fb.scale, 116 * fb.scale, "KERNEL STARTED", rgb(95, 210, 160));
+    return 1;
 }
 
 static void fb_u64(uint64_t x, uint64_t y, uint64_t value, uint32_t color) {
