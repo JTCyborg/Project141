@@ -139,11 +139,6 @@ static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue) {
     return value;
 }
 
-static void fb_pixel(uint64_t x, uint64_t y, uint32_t color) {
-    if (x < fb.width && y < fb.height)
-        fb.pixels[y * fb.pitch_pixels + x] = color;
-}
-
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width,
                     uint64_t height, uint32_t color) {
     if (x >= fb.width || y >= fb.height) return;
