@@ -1,44 +1,25 @@
 # Boot and installation flow
 
-## Firmware paths
+## Current boot prototype
 
-### UEFI x86-64
+The first implementation uses upstream Limine v12.11.3 as a temporary bootloader bridge. Limine supports x86-64 and both legacy BIOS and UEFI, and loads the same Project141 ELF kernel using the Limine boot protocol. The repository pins the binary release and verifies its SHA-256 digest before use.
 
-1. Firmware loads `EFI/BOOT/BOOTX64.EFI` from the selected boot medium.
-2. The EFI bootstrap validates its own configuration and discovers the system memory map, ACPI RSDP, GOP framebuffer (if available), block devices and network interfaces.
-3. Before leaving boot services, the loader prepares the common Project141 boot-information structure and kernel/modules.
-4. The loader exits boot services and transfers control to the common kernel entry point.
+- UEFI x86-64: the hybrid ISO includes `EFI/BOOT/BOOTX64.EFI` and an EFI El Torito image.
+- Legacy BIOS: the hybrid ISO includes the BIOS El Torito image and `limine-bios.sys`; the build runs `limine bios-install` on the generated ISO.
+- Kernel: one freestanding ELF64 entry point, with serial diagnostics on COM1.
 
-The first implementation should use a documented EFI loader interface and preserve the final memory map. Runtime services are optional and must not be required by the kernel.
+This is a development bridge. It does not yet implement the final Project141-owned bootstrap, disk installer or remote agent.
 
-### Legacy BIOS x86
+## Common kernel handoff
 
-1. BIOS loads the boot sector from the selected boot medium.
-2. Stage 1 performs only bounded disk reads and loads stage 2 from documented sectors or a filesystem understood by the loader.
-3. Stage 2 verifies the kernel image, gathers available memory/firmware data and transfers control to protected/long mode.
-4. Stage 2 supplies the same logical boot-information fields as the UEFI path, marking unavailable fields explicitly.
+The prototype uses the Limine boot protocol directly to request:
+- bootloader name and version;
+- firmware type;
+- physical memory map.
 
-BIOS support must include explicit checks for INT 13h extensions and available memory. Do not silently assume that every BIOS exposes identical facilities.
+The kernel checks the requested base protocol revision, prints the detected firmware and memory map, emits `PROJECT141_BOOT_OK`, and halts safely. The full Project141 boot-info ABI remains a separate versioned contract and will be introduced when the project-owned loader/agent boundary is implemented.
 
-## Common handoff contract
-
-The two loader paths must converge on one versioned handoff contract. Required fields:
-- magic and structure version;
-- firmware type (UEFI or BIOS);
-- physical memory map and descriptor size;
-- ACPI RSDP address when found;
-- framebuffer descriptor when available;
-- boot drive/device identity;
-- kernel command line;
-- module list with physical ranges and hashes.
-
-All addresses and lengths are validated by the kernel before use. The structure must be documented in `protocol/boot-info.md` before the first kernel/loader integration.
-
-## Network and remote session
-
-The bootstrap brings up a supported network interface, obtains connectivity using a small documented configuration path, validates server TLS identity and enrolls the device. It then exchanges protocol-version and capability information. Network failure must leave the machine in a diagnostic/recovery state, not in a partially written installation.
-
-## Installation state machine
+## Installation state machine (planned)
 
 ```text
 POWER_ON
@@ -65,13 +46,12 @@ Any failure before authorization returns to diagnostics without writing the targ
 
 | Area | UEFI | BIOS |
 |---|---|---|
-| Boot from virtual disk | Required | Required |
-| Detect CPU and RAM | Required | Required |
-| ACPI discovery | Required | Best effort |
+| Boot same x86-64 ELF kernel | Required | Required |
+| Detect firmware type | Required | Required |
+| Read memory map | Required | Required |
 | Serial diagnostic output | Required | Required |
-| Common boot-info validation | Required | Required |
-| Kernel hello/serial output | Required | Required |
-| Install authorization gate | Required | Required |
-| Recovery after interrupted write | Required | Required |
+| Kernel boot marker | Required | Required |
+| Install authorization gate | Planned | Planned |
+| Recovery after interrupted write | Planned | Planned |
 
-QEMU/OVMF can validate the initial UEFI path. Legacy BIOS should be tested with QEMU's SeaBIOS. Passing emulation does not prove compatibility with physical firmware.
+QEMU/OVMF validates the initial UEFI path. Legacy BIOS should be tested with QEMU's SeaBIOS. Passing emulation does not prove compatibility with physical firmware.
