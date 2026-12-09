@@ -8,7 +8,7 @@ Every milestone must include repeatable tests and a clear statement of what has 
 - QEMU with SeaBIOS (legacy BIOS path).
 - QEMU with OVMF (UEFI x86-64 path).
 
-Both runs must emit `PROJECT141_BOOT_OK` through the emulated COM1 serial port. The kernel intentionally halts; the test harness treats the QEMU timeout as expected and checks the captured log.
+Both runs must emit `FRAMEBUFFER_CONSOLE_OK` and `PROJECT141_BOOT_OK` through the emulated COM1 serial port. The kernel remains in its polling loop; the test harness treats the QEMU timeout as expected and checks the captured log.\n\n## Interactive keyboard check\n\nRun the ISO in a QEMU window with a graphical display and a PS/2-compatible keyboard. The framebuffer should show a `PROJECT141>` prompt. Type `help` and press Enter; the console should print the available commands. Also verify `info`, Backspace editing and `clear`. This is a manual smoke check; it does not validate IRQ handling or physical-machine keyboard compatibility.
 
 ## Required test environments
 
