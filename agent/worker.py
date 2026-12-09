@@ -68,6 +68,10 @@ def main():
                 size=len(data.encode())
                 if len(manifest)>=80 or total+size>512*1024: break
                 manifest.append({"path":rel,"content":data}); total+=size
+        if not manifest:
+            raise RuntimeError("workspace manifest is empty; no eligible source/documentation files were found")
+        print(f"Workspace manifest: {len(manifest)} files, {total} UTF-8 bytes")
+        print("Manifest files:", ", ".join(item["path"] for item in manifest))
         result=request(base+"/v1/agent/iteration",{"session_id":sid,"session_token":token,"goal":args.goal,"workspace_manifest":manifest})
         task=result.get("iteration")
         if not isinstance(task,dict): raise RuntimeError("model did not return an iteration")
@@ -101,7 +105,8 @@ def main():
             outcomes.append(outcome); print(f"\n[{job}] exit={outcome['returncode']}\n{outcome['output']}")
         request(base+"/v1/agent/report",{"session_id":sid,"session_token":token,
             "report":{"event":"iteration_complete","iteration":n,"changed_files":changed,"jobs":outcomes}})
-        if not changed and not outcomes: print("No changes/jobs proposed; stopping."); break
+        if not changed and not outcomes:
+            raise RuntimeError("model returned no source changes and no validation jobs; refusing to report a successful iteration")
         if any(x["returncode"] for x in outcomes):
             args.goal+="\nRepair the previous failed checks. Results: "+json.dumps(outcomes,ensure_ascii=False)
     print("\nWorkspace preserved:",dst)
