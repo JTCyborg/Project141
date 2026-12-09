@@ -28,10 +28,32 @@ The build is not an installer and must not be written to a target HDD/SSD as an 
 
 ## Build and test
 
-On Ubuntu or WSL2, install `build-essential clang lld make curl xorriso qemu-system-x86 ovmf`, then run:
+### Windows 10 / WSL2
+
+1. Install WSL2 with Ubuntu if it is not already installed:
+   ```powershell
+   wsl --install
+   ```
+2. Clone Project141 into your Windows working folder and checkout `feature/bootstrap-architecture`.
+3. Double-click `Build-Project141.bat` in the repository root. The script checks WSL build tools, installs missing Ubuntu packages, and runs the existing Linux build.
+4. The resulting files appear in `build\\out\\`:
+   - `kernel.elf` — x86-64 kernel;
+   - `project141.iso` — hybrid Legacy BIOS + UEFI boot ISO;
+   - `SHA256SUMS` — SHA-256 checksums.
+
+The first dependency installation may ask for your Ubuntu password via `sudo`.
+
+### Ubuntu / WSL2 command line
+
+Install `build-essential clang lld make curl xorriso`, then run from the repository root:
 
 ```sh
 make
+```
+
+For emulator smoke tests, also install `qemu-system-x86 ovmf` and run:
+
+```sh
 bash tests/run-qemu-smoke.sh
 ```
 
