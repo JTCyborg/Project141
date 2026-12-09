@@ -3,11 +3,11 @@
 
 #define SERIAL_PORT 0x3f8
 
-static inline void outb(uint16_t port, uint8_t value) {
+static inline __attribute__((always_inline)) void outb(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
-static inline uint8_t inb(uint16_t port) {
+static inline __attribute__((always_inline)) uint8_t inb(uint16_t port) {
     uint8_t value;
     __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port));
     return value;
@@ -47,7 +47,7 @@ static void serial_hex(uint64_t value) {
     }
 }
 
-/* Interrupt descriptor table: exceptions are enabled first; hardware IRQs stay masked. */
+/* Interrupt descriptor table: CPU exceptions plus remapped legacy PIC IRQ0/IRQ1. */
 struct idt_gate {
     uint16_t offset_low;
     uint16_t selector;
@@ -70,6 +70,52 @@ struct interrupt_frame {
 };
 
 static struct idt_gate idt[256] __attribute__((aligned(16)));
+
+/* IRQ handlers deliberately make no function calls. */
+__attribute__((interrupt))
+static void irq0_handler(struct interrupt_frame *frame) {
+    (void)frame;
+    ++timer_ticks;
+    outb(0x20, 0x20); /* PIC master EOI */
+}
+
+__attribute__((interrupt))
+static void irq1_handler(struct interrupt_frame *frame) {
+    (void)frame;
+    uint8_t scan = inb(0x60);
+    uint8_t next = (uint8_t)((keyboard_head + 1u) & 127u);
+    if (next != keyboard_tail) {
+        keyboard_queue[keyboard_head] = scan;
+        keyboard_head = next;
+    }
+    outb(0x20, 0x20); /* PIC master EOI */
+}
+
+static void io_wait(void) {
+    outb(0x80, 0);
+}
+
+static void pic_remap_and_unmask(void) {
+    outb(0x21, 0xff);
+    outb(0xa1, 0xff);
+    outb(0x20, 0x11); io_wait();
+    outb(0xa0, 0x11); io_wait();
+    outb(0x21, 0x20); io_wait();
+    outb(0xa1, 0x28); io_wait();
+    outb(0x21, 0x04); io_wait();
+    outb(0xa1, 0x02); io_wait();
+    outb(0x21, 0x01); io_wait();
+    outb(0xa1, 0x01); io_wait();
+    outb(0x21, 0xfc); /* unmask only IRQ0 and IRQ1 */
+    outb(0xa1, 0xff);
+}
+
+static void pit_init_100hz(void) {
+    const uint16_t divisor = 11932;
+    outb(0x43, 0x36);
+    outb(0x40, (uint8_t)(divisor & 0xff));
+    outb(0x40, (uint8_t)(divisor >> 8));
+}
 
 static uint16_t read_code_segment(void) {
     uint16_t selector;
@@ -173,6 +219,8 @@ static void idt_init(void) {
 
     for (uint32_t i = 0; i < 32; ++i)
         idt_set_gate((uint8_t)i, handlers[i]);
+    idt_set_gate(32, (void (*)(void))irq0_handler);
+    idt_set_gate(33, (void (*)(void))irq1_handler);
 
     struct idt_pointer pointer = {
         .limit = (uint16_t)(sizeof(idt) - 1),
@@ -263,8 +311,11 @@ static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
 static uint8_t cursor_visible = 1;
-static uint16_t pit_last_count;
-static uint32_t pit_elapsed_counts;
+static volatile uint64_t timer_ticks;
+static uint64_t cursor_last_blink_tick;
+static volatile uint8_t keyboard_queue[128];
+static volatile uint8_t keyboard_head;
+static volatile uint8_t keyboard_tail;
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
 static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color);
@@ -307,20 +358,11 @@ static void console_draw_prompt(void) {
     console_draw_cursor();
 }
 
-/* PIT channel 0 runs independently of CPU interrupts at about 1.193 MHz. */
-static uint16_t pit_read_counter0(void) {
-    outb(0x43, 0x00); /* latch channel 0 */
-    uint8_t low = inb(0x40);
-    uint8_t high = inb(0x40);
-    return (uint16_t)(((uint16_t)high << 8) | low);
-}
-
+/* The 100 Hz PIT IRQ drives the console cursor at a 2 Hz blink rate. */
 static void cursor_blink_poll(void) {
-    uint16_t current = pit_read_counter0();
-    pit_elapsed_counts += (uint16_t)(pit_last_count - current);
-    pit_last_count = current;
-    if (pit_elapsed_counts >= 596591) { /* approximately 500 ms */
-        pit_elapsed_counts -= 596591;
+    uint64_t now = timer_ticks;
+    if (now - cursor_last_blink_tick >= 50) {
+        cursor_last_blink_tick = now;
         cursor_visible = !cursor_visible;
         console_draw_cursor();
     }
@@ -362,9 +404,7 @@ static void console_execute(void) {
     console_draw_prompt();
 }
 
-static void keyboard_poll(void) {
-    if (!framebuffer_active || (inb(0x64) & 0x01) == 0) return;
-    uint8_t scan = inb(0x60);
+static void keyboard_process_scancode(uint8_t scan) {
     if ((scan & 0x80) != 0) return;
     if (scan == 0x1c) {
         console_execute();
@@ -380,6 +420,15 @@ static void keyboard_poll(void) {
         command_line[command_length++] = keymap[scan];
         command_line[command_length] = 0;
         console_draw_prompt();
+    }
+}
+
+static void keyboard_poll(void) {
+    if (!framebuffer_active) return;
+    while (keyboard_tail != keyboard_head) {
+        uint8_t scan = keyboard_queue[keyboard_tail];
+        keyboard_tail = (uint8_t)((keyboard_tail + 1u) & 127u);
+        keyboard_process_scancode(scan);
     }
 }
 
@@ -532,7 +581,7 @@ void _start(void) {
     serial_init();
     serial_write("\nProject141 x86-64 kernel\n");
     idt_init();
-    serial_write("IDT_EXCEPTIONS_READY (vectors 0-31); hardware IRQs remain disabled\n");
+    serial_write("IDT_EXCEPTIONS_READY (vectors 0-31)\n");
 
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         serial_write("ERROR: bootloader does not support requested Limine base revision\n");
@@ -593,9 +642,12 @@ void _start(void) {
     }
 
     serial_write("PROJECT141_BOOT_OK\n");
-    serial_write("Kernel interactive console active; exception handlers installed; hardware IRQs remain disabled.\n");
+    pic_remap_and_unmask();
+    pit_init_100hz();
+    serial_write("PIC_IRQ0_IRQ1_READY; PIT=100Hz; PS2 keyboard IRQ enabled\n");
+    serial_write("Kernel interactive console active; CPU exceptions and legacy IRQ0/IRQ1 installed.\n");
 
-    pit_last_count = pit_read_counter0();
+    __asm__ volatile ("sti");
     for (;;) {
         keyboard_poll();
         if (framebuffer_active) cursor_blink_poll();
