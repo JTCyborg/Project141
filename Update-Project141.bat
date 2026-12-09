@@ -53,7 +53,8 @@ git -C "%REPO%" diff --quiet
 if errorlevel 1 goto :dirty
 git -C "%REPO%" diff --cached --quiet
 if errorlevel 1 goto :dirty
-for /f "delims=" %%F in ('git -C "%REPO%" ls-files --others --exclude-standard') do goto :dirty
+rem Ignore only Visual Studio workspace files in the repository-root .vs folder.
+for /f "delims=" %%F in ('git -C "%REPO%" ls-files --others --exclude-standard ^| findstr /r /v /c:"^\.vs/"') do goto :dirty
 
 echo.
 echo Repository: "%REPO%"
