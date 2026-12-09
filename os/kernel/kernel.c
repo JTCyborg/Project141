@@ -125,6 +125,88 @@ struct framebuffer_console {
 };
 
 static struct framebuffer_console fb;
+static int framebuffer_active = 0;
+static char command_line[64];
+static uint32_t command_length;
+static const char keymap[128] = {
+    [0x02]='1',[0x03]='2',[0x04]='3',[0x05]='4',[0x06]='5',
+    [0x07]='6',[0x08]='7',[0x09]='8',[0x0a]='9',[0x0b]='0',
+    [0x0c]='-',[0x10]='Q',[0x11]='W',[0x12]='E',[0x13]='R',
+    [0x14]='T',[0x15]='Y',[0x16]='U',[0x17]='I',[0x18]='O',
+    [0x19]='P',[0x1e]='A',[0x1f]='S',[0x20]='D',[0x21]='F',
+    [0x22]='G',[0x23]='H',[0x24]='J',[0x25]='K',[0x26]='L',
+    [0x2c]='Z',[0x2d]='X',[0x2e]='C',[0x2f]='V',[0x30]='B',
+    [0x31]='N',[0x32]='M',[0x39]=' '
+};
+
+static uint32_t console_prompt_y(void) {
+    return (uint32_t)(fb.height - 82 * fb.scale);
+}
+
+static void console_draw_prompt(void) {
+    if (!framebuffer_active) return;
+    uint64_t y = console_prompt_y();
+    fb_fill(0, y - 5 * fb.scale, fb.width, 25 * fb.scale, fb.background);
+    fb_text(24 * fb.scale, y, "PROJECT141>", rgb(95, 210, 160));
+    fb_text(96 * fb.scale, y, command_line, fb.foreground);
+}
+
+static void console_message(const char *message) {
+    uint64_t y = fb.height - 54 * fb.scale;
+    fb_fill(0, y - 4 * fb.scale, fb.width, 18 * fb.scale, fb.background);
+    fb_text(24 * fb.scale, y, message, rgb(170, 205, 238));
+}
+
+static int command_equals(const char *a, const char *b) {
+    while (*a && *b) {
+        char ca = *a++, cb = *b++;
+        if (ca >= 'a' && ca <= 'z') ca = (char)(ca - 'a' + 'A');
+        if (cb >= 'a' && cb <= 'z') cb = (char)(cb - 'a' + 'A');
+        if (ca != cb) return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static void console_execute(void) {
+    command_line[command_length] = 0;
+    if (command_equals(command_line, "HELP")) {
+        console_message("COMMANDS: HELP  INFO  CLEAR");
+    } else if (command_equals(command_line, "INFO")) {
+        console_message("X86-64 KERNEL / LIMINE / FRAMEBUFFER + COM1");
+    } else if (command_equals(command_line, "CLEAR")) {
+        fb_fill(0, fb.height - 112 * fb.scale, fb.width,
+                84 * fb.scale, fb.background);
+        console_message("CONSOLE CLEARED");
+    } else if (command_length == 0) {
+        console_message("");
+    } else {
+        console_message("UNKNOWN COMMAND - TYPE HELP");
+    }
+    command_length = 0;
+    command_line[0] = 0;
+    console_draw_prompt();
+}
+
+static void keyboard_poll(void) {
+    if (!framebuffer_active || (inb(0x64) & 0x01) == 0) return;
+    uint8_t scan = inb(0x60);
+    if ((scan & 0x80) != 0) return;
+    if (scan == 0x1c) {
+        console_execute();
+        return;
+    }
+    if (scan == 0x0e) {
+        if (command_length != 0) command_line[--command_length] = 0;
+        console_draw_prompt();
+        return;
+    }
+    if (scan < sizeof(keymap) && keymap[scan] != 0 &&
+        command_length + 1 < sizeof(command_line)) {
+        command_line[command_length++] = keymap[scan];
+        command_line[command_length] = 0;
+        console_draw_prompt();
+    }
+}
 
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue) {
     const struct limine_framebuffer *mode =
@@ -323,7 +405,10 @@ void _start(void) {
     }
 
     if (fb_console_init()) {
+        framebuffer_active = 1;
         fb_show_boot_info();
+        console_message("TYPE HELP AND PRESS ENTER");
+        console_draw_prompt();
         serial_write("FRAMEBUFFER_CONSOLE_OK\n");
     } else {
         serial_write("FRAMEBUFFER_UNAVAILABLE\n");
@@ -333,6 +418,7 @@ void _start(void) {
     serial_write("Kernel milestone 2 framebuffer console active; system halted safely.\n");
 
     for (;;) {
-        __asm__ volatile ("cli; hlt");
+        keyboard_poll();
+        __asm__ volatile ("pause");
     }
 }
