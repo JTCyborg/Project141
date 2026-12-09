@@ -8,8 +8,12 @@ from typing import Any
 
 HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
 PORT = int(os.environ.get("PROJECT141_PORT", "8787"))
-MODEL_ENDPOINT = os.environ.get("PROJECT141_MODEL_ENDPOINT", "http://127.0.0.1:1234/v1/chat/completions")
-MODEL_NAME = os.environ.get("PROJECT141_MODEL_NAME", "local-model")
+# The user's existing local model host runs Ollama on ai-server:11434.
+# This gateway is intended to run on that same machine, so localhost is correct.
+MODEL_ENDPOINT = os.environ.get(
+    "PROJECT141_MODEL_ENDPOINT",
+    "http://127.0.0.1:11434/v1/chat/completions")
+MODEL_NAME = os.environ.get("PROJECT141_MODEL_NAME", "qwen3.5:4b")
 MODEL_API_KEY = os.environ.get("PROJECT141_MODEL_API_KEY", "")
 SESSION_TTL = int(os.environ.get("PROJECT141_SESSION_TTL", "3600"))
 MAX_BODY = 1024 * 1024
@@ -69,7 +73,7 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
     req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
                                  headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=120) as response:
+        with urllib.request.urlopen(req, timeout=180) as response:
             raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
         content = raw["choices"][0]["message"]["content"]
         if isinstance(content, list):
@@ -129,7 +133,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not_found"})
             return
         self.send_json(200, {"service": "project141-ai-gateway", "api_version": "1",
-                             "model_name": MODEL_NAME})
+                             "model_name": MODEL_NAME,
+                             "model_endpoint": MODEL_ENDPOINT})
 
     def do_POST(self) -> None:
         try:
