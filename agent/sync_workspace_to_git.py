@@ -51,7 +51,7 @@ def newest_workspace(repo: Path) -> Path:
     ]
     if not candidates:
         raise RuntimeError(f"No AI worker workspace found beside {repo}: {prefix}*")
-    return max(candidates, key=lambda p: p.stat().st_mtime)
+    return max(candidates, key=lambda p: p.stat().st_ctime)
 
 
 def main() -> int:
