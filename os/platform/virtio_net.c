@@ -1,17 +1,51 @@
 #include "virtio_net.h"
+#include "pmm.h"
 
 #define PCI_CONFIG_ADDRESS 0x0cf8
 #define PCI_CONFIG_DATA    0x0cfc
-#define PCI_COMMAND_IO      0x0001u
-#define PCI_COMMAND_MASTER  0x0004u
-#define VIRTIO_VENDOR_ID    0x1af4u
-#define VIRTIO_NET_DEVICE   0x1000u
-#define VIRTIO_NET_F_MAC    (1u << 5)
-#define VIRTIO_STATUS_ACK       0x01u
-#define VIRTIO_STATUS_DRIVER    0x02u
+#define PCI_COMMAND_IO     0x0001u
+#define PCI_COMMAND_MASTER 0x0004u
+#define VIRTIO_VENDOR_ID   0x1af4u
+#define VIRTIO_NET_DEVICE  0x1000u
+#define VIRTIO_NET_F_MAC   (1u << 5)
+#define VIRTIO_STATUS_ACK      0x01u
+#define VIRTIO_STATUS_DRIVER   0x02u
+#define VIRTIO_STATUS_DRIVER_OK 0x04u
 #define VIRTIO_STATUS_FAILED   0x80u
+#define VIRTIO_DMA_LIMIT       0x100000000ULL
+#define VIRTIO_QUEUE_LIMIT     256u
+#define VIRTIO_RX_BUFFER_SIZE  2048u
+#define VIRTQ_DESC_F_WRITE     2u
+
+struct virtq_desc {
+    uint64_t address;
+    uint32_t length;
+    uint16_t flags;
+    uint16_t next;
+} __attribute__((packed));
+
+struct virtq_used_element {
+    uint32_t id;
+    uint32_t length;
+} __attribute__((packed));
+
+struct virtqueue {
+    uint64_t physical;
+    uint16_t size;
+    struct virtq_desc *descriptors;
+    volatile uint16_t *available_flags;
+    volatile uint16_t *available_index;
+    volatile uint16_t *available_ring;
+    volatile uint16_t *used_flags;
+    volatile uint16_t *used_index;
+    volatile struct virtq_used_element *used_ring;
+};
 
 static struct virtio_net_info net_info;
+static struct virtqueue rx_queue;
+static struct virtqueue tx_queue;
+static uint64_t rx_buffer_physical[VIRTIO_QUEUE_LIMIT];
+static uint64_t hhdm_base;
 
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -23,6 +57,16 @@ static inline uint8_t inb(uint16_t port) {
     return value;
 }
 
+static inline void outw(uint16_t port, uint16_t value) {
+    __asm__ volatile ("outw %0, %1" : : "a"(value), "Nd"(port));
+}
+
+static inline uint16_t inw(uint16_t port) {
+    uint16_t value;
+    __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+
 static inline void outl(uint16_t port, uint32_t value) {
     __asm__ volatile ("outl %0, %1" : : "a"(value), "Nd"(port));
 }
@@ -31,6 +75,14 @@ static inline uint32_t inl(uint16_t port) {
     uint32_t value;
     __asm__ volatile ("inl %1, %0" : "=a"(value) : "Nd"(port));
     return value;
+}
+
+static void memory_zero(volatile uint8_t *memory, uint64_t length) {
+    for (uint64_t i = 0; i < length; ++i) memory[i] = 0;
+}
+
+static uint64_t align_up(uint64_t value, uint64_t alignment) {
+    return (value + alignment - 1ULL) & ~(alignment - 1ULL);
 }
 
 static uint32_t pci_read32(const struct pci_device_info *device,
@@ -55,42 +107,99 @@ static void pci_write32(const struct pci_device_info *device,
     outl(PCI_CONFIG_DATA, value);
 }
 
-static void pci_write_command(const struct pci_device_info *device,
-                              uint16_t command) {
-    uint32_t value = pci_read32(device, 0x04);
-    (void)value;
-    pci_write32(device, 0x04, command);
-}
-
 static void set_failed(uint16_t io_base) {
-    if (io_base != 0) outb((uint16_t)(io_base + 18u), VIRTIO_STATUS_FAILED);
+    if (io_base != 0)
+        outb((uint16_t)(io_base + 18u), VIRTIO_STATUS_FAILED);
 }
 
-int virtio_net_init(const struct pci_device_info *device) {
+static int queue_initialize(uint16_t io_base, uint16_t queue_index,
+                            struct virtqueue *queue, int receive_queue) {
+    outw((uint16_t)(io_base + 14u), queue_index);
+    uint16_t queue_size = inw((uint16_t)(io_base + 12u));
+    if (queue_size == 0 || queue_size > VIRTIO_QUEUE_LIMIT ||
+        (queue_size & (uint16_t)(queue_size - 1u)) != 0) return -1;
+
+    uint64_t descriptor_bytes = (uint64_t)queue_size * sizeof(struct virtq_desc);
+    uint64_t available_offset = descriptor_bytes;
+    uint64_t available_bytes = 4ULL + (uint64_t)queue_size * 2ULL + 2ULL;
+    uint64_t used_offset = align_up(available_offset + available_bytes,
+                                    PMM_PAGE_SIZE);
+    uint64_t used_bytes = 4ULL +
+        (uint64_t)queue_size * sizeof(struct virtq_used_element) + 2ULL;
+    uint64_t total_bytes = used_offset + used_bytes;
+    uint64_t page_count = (total_bytes + PMM_PAGE_SIZE - 1ULL) /
+                          PMM_PAGE_SIZE;
+
+    uint64_t physical = pmm_alloc_contiguous_pages(page_count,
+                                                    VIRTIO_DMA_LIMIT);
+    if (physical == 0 || (physical >> 12) > 0xffffffffULL) return -2;
+
+    volatile uint8_t *memory =
+        (volatile uint8_t *)(uintptr_t)(hhdm_base + physical);
+    memory_zero(memory, page_count * PMM_PAGE_SIZE);
+
+    queue->physical = physical;
+    queue->size = queue_size;
+    queue->descriptors = (struct virtq_desc *)(uintptr_t)memory;
+    queue->available_flags =
+        (volatile uint16_t *)(uintptr_t)(memory + available_offset);
+    queue->available_index = queue->available_flags + 1;
+    queue->available_ring = queue->available_flags + 2;
+    queue->used_flags =
+        (volatile uint16_t *)(uintptr_t)(memory + used_offset);
+    queue->used_index = queue->used_flags + 1;
+    queue->used_ring =
+        (volatile struct virtq_used_element *)(uintptr_t)(queue->used_flags + 2);
+
+    if (receive_queue) {
+        for (uint16_t i = 0; i < queue_size; ++i) {
+            uint64_t buffer = pmm_alloc_page_below(VIRTIO_DMA_LIMIT);
+            if (buffer == 0) return -3;
+            rx_buffer_physical[i] = buffer;
+            queue->descriptors[i].address = buffer;
+            queue->descriptors[i].length = VIRTIO_RX_BUFFER_SIZE;
+            queue->descriptors[i].flags = VIRTQ_DESC_F_WRITE;
+            queue->descriptors[i].next = 0;
+            queue->available_ring[i] = i;
+        }
+        __asm__ volatile ("" : : : "memory");
+        *queue->available_index = queue_size;
+    }
+
+    /* Legacy virtio uses a page-aligned queue PFN, not a 64-bit address. */
+    outl((uint16_t)(io_base + 8u), (uint32_t)(physical >> 12));
+    return 0;
+}
+
+int virtio_net_init(const struct pci_device_info *device,
+                    uint64_t hhdm_offset) {
     net_info = (struct virtio_net_info){0};
+    rx_queue = (struct virtqueue){0};
+    tx_queue = (struct virtqueue){0};
+    for (uint32_t i = 0; i < VIRTIO_QUEUE_LIMIT; ++i)
+        rx_buffer_physical[i] = 0;
+
     if (device == 0 || device->vendor_id != VIRTIO_VENDOR_ID ||
         device->device_id != VIRTIO_NET_DEVICE) return -1;
+    if (hhdm_offset == 0) return -2;
+    hhdm_base = hhdm_offset;
 
-    /* QEMU's transitional 1af4:1000 device exposes the legacy I/O transport. */
+    /* QEMU transitional PCI function: legacy I/O BAR transport. */
     uint32_t bar0 = pci_read32(device, 0x10);
-    if ((bar0 & 1u) == 0) return -2;
-
+    if ((bar0 & 1u) == 0) return -3;
     uint32_t port = bar0 & ~3u;
-    if (port == 0 || port > 0xffe0u) return -3;
+    if (port == 0 || port > 0xffe0u) return -4;
     uint16_t io_base = (uint16_t)port;
 
-    uint32_t command_status = pci_read32(device, 0x04);
-    uint16_t command = (uint16_t)command_status;
+    uint16_t command = (uint16_t)pci_read32(device, 0x04);
     command |= PCI_COMMAND_IO | PCI_COMMAND_MASTER;
-    pci_write_command(device, command);
-
+    pci_write32(device, 0x04, command);
     net_info.io_base = io_base;
 
-    /* Reset, then acknowledge the device and announce this driver. */
     outb((uint16_t)(io_base + 18u), 0);
     if (inb((uint16_t)(io_base + 18u)) != 0) {
         set_failed(io_base);
-        return -4;
+        return -5;
     }
     outb((uint16_t)(io_base + 18u), VIRTIO_STATUS_ACK);
     outb((uint16_t)(io_base + 18u),
@@ -100,17 +209,35 @@ int virtio_net_init(const struct pci_device_info *device) {
     net_info.host_features = host_features;
     if ((host_features & VIRTIO_NET_F_MAC) == 0) {
         set_failed(io_base);
-        return -5;
+        return -6;
     }
-
-    /* Negotiate only the stable MAC-address feature; no checksum or offloads. */
     outl((uint16_t)(io_base + 4u), VIRTIO_NET_F_MAC);
 
     for (uint32_t i = 0; i < 6; ++i)
         net_info.mac[i] = inb((uint16_t)(io_base + 20u + i));
-
     net_info.mac_available = 1;
+
+    int result = queue_initialize(io_base, 0, &rx_queue, 1);
+    if (result != 0) {
+        set_failed(io_base);
+        return -10 + result;
+    }
+    result = queue_initialize(io_base, 1, &tx_queue, 0);
+    if (result != 0) {
+        set_failed(io_base);
+        return -20 + result;
+    }
+
+    net_info.rx_queue_size = rx_queue.size;
+    net_info.tx_queue_size = tx_queue.size;
+
+    __asm__ volatile ("" : : : "memory");
+    outb((uint16_t)(io_base + 18u),
+         VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
+         VIRTIO_STATUS_DRIVER_OK);
+
     net_info.driver_present = 1;
+    net_info.queues_ready = 1;
     return 0;
 }
 
