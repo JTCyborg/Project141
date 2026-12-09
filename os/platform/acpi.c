@@ -187,12 +187,14 @@ static int scan_root_table(const struct acpi_sdt_header *root,
     return 1;
 }
 
-int acpi_init(const void *rsdp_address, uint64_t hhdm_offset) {
+int acpi_init(uint64_t rsdp_physical_address, uint64_t hhdm_offset) {
     hhdm = hhdm_offset;
     platform_info = (struct acpi_platform_info){0};
 
-    if (rsdp_address == 0) return -1;
-    const struct rsdp_v1 *rsdp = (const struct rsdp_v1 *)rsdp_address;
+    if (rsdp_physical_address == 0) return -1;
+    const struct rsdp_v1 *rsdp =
+        (const struct rsdp_v1 *)physical_pointer(rsdp_physical_address);
+    if (rsdp == 0) return -1;
     if (!bytes_equal(rsdp->signature, "RSD PTR ", 8) ||
         !checksum_valid(rsdp, ACPI_RSDP_V1_SIZE)) return -1;
 
