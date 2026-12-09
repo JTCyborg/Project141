@@ -31,8 +31,24 @@ def inventory_from(path: str | None) -> dict[str, Any]:
         if not isinstance(value, dict):
             raise ValueError("inventory file must contain a JSON object")
         return value
-    return {"architecture": platform.machine(), "platform": platform.platform(),
-            "reference_agent": True, "hardware_probe": "not_implemented"}
+    # This is the development PC running the reference client, not the blank
+    # target computer. Never present its OS/architecture as target hardware.
+    return {
+        "agent_type": "host_side_reference_client",
+        "target_hardware": {
+            "status": "not_probed",
+            "architecture": None,
+            "firmware": None,
+            "memory_bytes": None,
+            "storage_devices": None,
+            "network_adapters": None,
+        },
+        "agent_host_environment": {
+            "architecture": platform.machine(),
+            "platform": platform.platform(),
+        },
+        "hardware_probe": "not_implemented",
+    }
 
 
 def main() -> int:
