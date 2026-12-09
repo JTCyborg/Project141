@@ -2,9 +2,12 @@
 
 The bootstrap is the trusted, minimal environment used to start Project141 on a target PC before the target OS exists.
 
-## Responsibilities
+## Current prototype status
 
-- Provide separate UEFI x86-64 and legacy BIOS entry paths.
+The first kernel prototype currently uses the upstream Limine bootloader v12.11.3 to exercise both x86-64 legacy BIOS and UEFI boot paths through one ELF kernel entry point. The hybrid ISO contains the BIOS boot image and the UEFI x64 fallback application. This is a development bridge, not yet the final Project141 bootstrap or installer.
+
+## Responsibilities planned for the independent bootstrap
+
 - Identify firmware mode and inventory CPU, RAM, ACPI, PCI, storage and network devices.
 - Offer serial-console diagnostics and a recovery mode.
 - Establish authenticated communication with the remote server.
@@ -22,12 +25,9 @@ The bootstrap is the trusted, minimal environment used to start Project141 on a 
 ## Planned implementation order
 
 1. Reproducible cross-toolchain and QEMU test setup.
-2. UEFI hello-world loader with serial diagnostics.
-3. BIOS stage-1/stage-2 loader with serial diagnostics.
-4. Shared boot-info handoff.
-5. Hardware inventory.
-6. Network transport and protocol negotiation.
-7. Artifact verification and non-destructive staging.
-8. Explicitly authorized disk writer and recovery logic.
-
-Implementation language and exact bootloader technology will be selected after the first build-toolchain spike, with preference for a small auditable trusted base.
+2. **Current:** minimal x86-64 ELF kernel booting through BIOS and UEFI, with serial diagnostics.
+3. Replace the temporary bootloader bridge only when a Project141-owned loader provides a concrete benefit.
+4. Implement the shared boot-info handoff and hardware inventory.
+5. Network transport and protocol negotiation.
+6. Artifact verification and non-destructive staging.
+7. Explicitly authorized disk writer and recovery logic.
