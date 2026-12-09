@@ -21,7 +21,7 @@ if errorlevel 1 (
 )
 
 echo [1/4] Updating Project141 from GitHub...
-call "%~dp0Update-Project141.bat"
+call "%~dp0Update-Project141.bat" /nopause
 if errorlevel 1 goto :fail
 cd /d "%~dp0"
 
@@ -33,7 +33,7 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr ":8787 "
     taskkill /PID %%P /T /F >nul 2>nul
 )
 
-start "Project141 AI Gateway" cmd /k "cd /d "%~dp0" ^& set PROJECT141_MODEL_ENDPOINT=http://192.168.1.133:11434/v1/chat/completions ^& set PROJECT141_MODEL_NAME=qwen3.5:4b ^& py -3 ai-server\server.py"
+start "Project141 AI Gateway" /D "%~dp0" cmd /k "set PROJECT141_MODEL_ENDPOINT=http://192.168.1.133:11434/v1/chat/completions && set PROJECT141_MODEL_NAME=qwen3.5:4b && py -3 ai-server\server.py"
 
 echo Waiting for gateway...
 set "GATEWAY_READY="
