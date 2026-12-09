@@ -128,6 +128,9 @@ static struct framebuffer_console fb;
 static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
+static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
+static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
+static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color);
 static const char keymap[128] = {
     [0x02]='1',[0x03]='2',[0x04]='3',[0x05]='4',[0x06]='5',
     [0x07]='6',[0x08]='7',[0x09]='8',[0x0a]='9',[0x0b]='0',
