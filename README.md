@@ -16,13 +16,13 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 
 ## Current status
 
-**Milestone 2 — framebuffer boot console on top of the first x86-64 boot prototype.**
+**Milestone 3 prototype — framebuffer console with polled PS/2 keyboard input.**
 
 - A freestanding ELF64 kernel is compiled with Clang/LLD.
 - The same kernel image is configured to boot through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
 - The kernel reports bootloader identity, firmware mode and the physical memory map through COM1.
 - The kernel requests a Limine 32-bpp RGB framebuffer and displays a built-in text boot screen when a compatible framebuffer is available.
-- COM1 remains active as a parallel diagnostic channel; the kernel emits `FRAMEBUFFER_CONSOLE_OK` when the screen is initialized, then `PROJECT141_BOOT_OK` and halts safely.
+- COM1 remains active as a parallel diagnostic channel; the kernel emits `FRAMEBUFFER_CONSOLE_OK` when the screen is initialized.\n- A first interactive console polls the legacy PS/2 keyboard controller (no IRQ/IDT yet), supports letters, digits, Space, Backspace and Enter, and provides `HELP`, `INFO` and `CLEAR`.\n- Keyboard input is currently a QEMU-oriented prototype. It still requires a manual visual/input check and is not yet a general hardware keyboard driver. The kernel continues polling after the boot marker instead of halting.
 - GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests.
 
 The build is not an installer and must not be written to a target HDD/SSD as an installation image. No remote AI service, disk writer, hardware driver set or production bootstrap has been implemented yet. Emulator success is not a claim of physical-PC compatibility.
