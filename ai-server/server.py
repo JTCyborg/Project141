@@ -168,12 +168,29 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    manifest_text = "\\n\\n".join(
+        "===== WORKSPACE FILE: " + entry["path"] + " =====\\n" + entry["content"]
+        for entry in manifest
+    )
+    manifest_index = "\\n".join(
+        "- " + entry["path"] + " (" + str(len(entry["content"].encode("utf-8"))) + " bytes)"
+        for entry in manifest
+    ) or "(EMPTY MANIFEST: no eligible files were found)"
+    user_content = (
+        "PROJECT GOAL:\\n" + goal.strip() +
+        "\\n\\nHARDWARE INVENTORY (do not infer unknown target hardware):\\n" +
+        json.dumps(inventory, ensure_ascii=False) +
+        "\\n\\nWORKSPACE FILE INDEX (" + str(len(manifest)) + " files):\\n" +
+        manifest_index +
+        "\\n\\nFULL WORKSPACE FILE CONTENTS FOLLOW. These are the actual files available to you; inspect them directly. Do not claim they are missing or inaccessible.\\n" +
+        manifest_text
+    )
     messages = [
         {"role": "system", "content": ITERATION_PROMPT +
-            "\\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object."},
-        {"role": "user", "content": json.dumps(
-            {"goal": goal, "hardware_inventory": inventory,
-             "workspace_manifest": manifest}, ensure_ascii=False)},
+            "\\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object. " +
+            "The user message contains an explicit file index followed by the complete text of each file. You MUST use those contents. " +
+            "For this iteration, inspect README.md and protocol/AGENT-API-v1.md, then make one small, concrete source or documentation improvement toward the native bootstrap agent and autonomous OS development loop. Prefer a new focused design document under bootstrap/ only if the existing files justify it. Return at least one bounded file replacement and include python-tests when appropriate."},
+        {"role": "user", "content": user_content},
     ]
     last_error = "unknown"
     last_preview = ""
@@ -196,7 +213,18 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
             last_preview = str(content)[:700].replace("\\n", " ")
             value = decode_model_object(content, choice.get("finish_reason"))
             try:
-                return validate_iteration(value)
+                validated = validate_iteration(value)
+                if not validated["files"] and not validated["jobs"]:
+                    if attempt == 0:
+                        messages.append({"role": "assistant", "content": json.dumps(value, ensure_ascii=False)})
+                        messages.append({"role": "user", "content":
+                            "Your previous response was a no-op. The complete workspace file contents are present above. "
+                            "Do not say the manifest is inaccessible. Make one small, useful, bounded improvement based on the actual files. "
+                            "Return at least one complete file replacement under bootstrap/, protocol/, docs/, os/ or tests/. "
+                            "If the files truly provide no safe basis, explain the exact missing prerequisite in summary."})
+                        continue
+                    raise ApiError(502, "model_proposed_no_changes_after_retry")
+                return validated
             except ApiError as exc:
                 last_error = exc.message
                 if attempt == 0:
