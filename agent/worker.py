@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Isolated Project141 development worker; only applies bounded text changes."""
 from __future__ import annotations
-import argparse, hashlib, json, os, shutil, subprocess, sys, urllib.error, urllib.request
+import argparse, datetime, hashlib, json, os, shutil, subprocess, sys, urllib.error, urllib.request
 from pathlib import Path, PurePosixPath
 
 ROOTS=("README.md","docs/","protocol/","bootstrap/","os/","tests/")
@@ -26,12 +26,12 @@ def main():
     ap=argparse.ArgumentParser(description="Project141 isolated AI development worker")
     ap.add_argument("--server",default=os.getenv("PROJECT141_SERVER","http://127.0.0.1:8787"))
     ap.add_argument("--source",type=Path,default=Path.cwd())
-    ap.add_argument("--workspace",type=Path,required=True,help="new isolated copy; existing folders are never overwritten")
+    ap.add_argument("--workspace",type=Path,help="new isolated copy; defaults to a timestamped sibling of the source")
     ap.add_argument("--iterations",type=int,default=3)
     ap.add_argument("--goal",default="Using the supplied repository files, create bootstrap/AGENT-IMPLEMENTATION-PLAN.md. This document must turn the existing Project141 architecture and Agent API v1 into a concrete, dependency-ordered implementation plan for the native x86-64 bootstrap agent: runtime constraints, boot handoff, network prerequisites, HTTP/TLS transport, session protocol, bounded job/patch exchange, build/test feedback, persistence/recovery, security boundaries, and measurable acceptance tests. Clearly separate existing code from proposed work. Do not merely say files are inaccessible. Return the complete new Markdown file and no unrelated edits.")
     args=ap.parse_args()
     if not 1<=args.iterations<=10: ap.error("--iterations must be 1..10")
-    src,dst=args.source.resolve(),args.workspace.resolve()
+    src=args.source.resolve()\n    dst=(args.workspace.resolve() if args.workspace else src.parent/(src.name+"-agent-work-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S")))
     if not src.is_dir() or dst==src or src in dst.parents or dst in src.parents or dst.exists():
         raise RuntimeError("source must exist and workspace must be a new separate directory")
     dst.parent.mkdir(parents=True,exist_ok=True)
