@@ -37,11 +37,11 @@ run_case() {
     local log="$LOG_DIR/$name.log"
     rm -f "$log"
     set +e
-    timeout 12s qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
+    timeout --kill-after=2s 8s qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
         -display none -serial "file:$log" -monitor none -no-reboot -no-shutdown "$@"
     local status=$?
     set -e
-    if [[ $status -ne 0 && $status -ne 124 ]]; then
+    if [[ $status -ne 0 && $status -ne 124 && $status -ne 137 ]]; then
         echo "$name: QEMU exited unexpectedly with status $status" >&2
         cat "$log" >&2 || true
         return 1
