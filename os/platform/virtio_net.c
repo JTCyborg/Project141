@@ -68,7 +68,8 @@ static void pci_write32(const struct pci_device_info *device,
 static void pci_write_command(const struct pci_device_info *device,
                               uint16_t command) {
     uint32_t value = pci_read32(device, 0x04);
-    pci_write32(device, 0x04, (value & 0xffff0000u) | command);
+    (void)value;
+    pci_write32(device, 0x04, command);
 }
 
 static void set_failed(uint16_t io_base) {
@@ -114,11 +115,6 @@ int virtio_net_init(const struct pci_device_info *device) {
 
     /* Negotiate only the stable MAC-address feature; no checksum or offloads. */
     outl((uint16_t)(io_base + 4u), VIRTIO_NET_F_MAC);
-    uint32_t accepted = inl((uint16_t)(io_base + 4u));
-    if ((accepted & VIRTIO_NET_F_MAC) == 0) {
-        set_failed(io_base);
-        return -6;
-    }
 
     for (uint32_t i = 0; i < 6; ++i)
         net_info.mac[i] = inb((uint16_t)(io_base + 20u + i));
