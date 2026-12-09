@@ -68,6 +68,16 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
+    if ! grep -q "VMM_READY" "$log"; then
+        echo "$name: virtual memory manager initialization marker not found" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "VMM_SELFTEST_OK" "$log"; then
+        echo "$name: virtual mapping self-test failed" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
     if ! grep -q "PMM_SELFTEST_OK" "$log"; then
         echo "$name: physical page allocator self-test failed" >&2
         cat "$log" >&2 || true
