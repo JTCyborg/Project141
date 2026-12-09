@@ -526,14 +526,87 @@ static void network_dhcp_start(void) {
     serial_write("\n");
 }
 
+struct network_ipv4_config {
+    uint8_t address[4];
+    uint8_t netmask[4];
+    uint8_t gateway[4];
+    uint8_t dns[4];
+    uint32_t lease_seconds;
+    uint8_t configured;
+};
+
+static struct network_ipv4_config network_config;
+static uint8_t dhcp_request_sent;
+
 static void serial_ipv4(const uint8_t *ip) {
-    serial_hex(ip[0]); serial_putc('.');
-    serial_hex(ip[1]); serial_putc('.');
-    serial_hex(ip[2]); serial_putc('.');
-    serial_hex(ip[3]);
+    for (uint32_t i = 0; i < 4; ++i) {
+        if (i != 0) serial_putc('.');
+        serial_hex(ip[i]);
+    }
 }
 
-/* Validate and report a DHCPOFFER matching our outstanding transaction. */
+static void network_dhcp_request(const uint8_t *requested_ip,
+                                 const uint8_t *server_id) {
+    const struct virtio_net_info *net = virtio_net_get_info();
+    if (net == 0 || !net->queues_ready || dhcp_request_sent) return;
+
+    uint8_t frame[320];
+    volatile uint8_t *frame_bytes = frame;
+    for (uint32_t i = 0; i < sizeof(frame); ++i) frame_bytes[i] = 0;
+    for (uint32_t i = 0; i < 6; ++i) {
+        frame[i] = 0xff;
+        frame[6 + i] = net->mac[i];
+    }
+    write_be16(&frame[12], 0x0800);
+
+    uint8_t *ip = &frame[14];
+    uint8_t *udp = ip + 20;
+    uint8_t *bootp = udp + 8;
+    const uint16_t dhcp_length = 259;
+    const uint16_t udp_length = (uint16_t)(8 + dhcp_length);
+    const uint16_t ip_length = (uint16_t)(20 + udp_length);
+
+    ip[0] = 0x45;
+    write_be16(&ip[2], ip_length);
+    write_be16(&ip[4], 0x0142);
+    write_be16(&ip[6], 0x4000);
+    ip[8] = 64;
+    ip[9] = 17;
+    ip[16] = 0xff; ip[17] = 0xff; ip[18] = 0xff; ip[19] = 0xff;
+    write_be16(&ip[10], ipv4_header_checksum(ip));
+
+    write_be16(&udp[0], 68);
+    write_be16(&udp[2], 67);
+    write_be16(&udp[4], udp_length);
+
+    bootp[0] = 1;
+    bootp[1] = 1;
+    bootp[2] = 6;
+    bootp[4] = 0x14; bootp[5] = 0x10;
+    bootp[6] = 0x00; bootp[7] = 0x01;
+    bootp[10] = 0x80; bootp[11] = 0x00;
+    for (uint32_t i = 0; i < 6; ++i) bootp[28 + i] = net->mac[i];
+    bootp[236] = 99; bootp[237] = 130;
+    bootp[238] = 83; bootp[239] = 99;
+
+    uint8_t *option = bootp + 240;
+    option[0] = 53; option[1] = 1; option[2] = 3; /* DHCPREQUEST */
+    option[3] = 50; option[4] = 4;
+    for (uint32_t i = 0; i < 4; ++i) option[5 + i] = requested_ip[i];
+    option[9] = 54; option[10] = 4;
+    for (uint32_t i = 0; i < 4; ++i) option[11 + i] = server_id[i];
+    option[15] = 55; option[16] = 4;
+    option[17] = 1; option[18] = 3; option[19] = 6; option[20] = 51;
+    option[21] = 255;
+
+    int result = virtio_net_send(frame, (uint16_t)(14 + ip_length));
+    serial_write("DHCP_REQUEST_TX result=");
+    serial_hex((uint64_t)(uint32_t)result);
+    serial_write("\n");
+    if (result > 0) dhcp_request_sent = 1;
+}
+
+/* Validate DHCP replies and complete the Discover/Offer/Request/ACK exchange. */
 static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
     if (length < 14 + 20 + 8 + 240) return;
     if (frame[12] != 0x08 || frame[13] != 0x00) return;
@@ -562,6 +635,10 @@ static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
 
     uint8_t message_type = 0;
     uint8_t server_id[4] = {0, 0, 0, 0};
+    uint8_t netmask[4] = {0, 0, 0, 0};
+    uint8_t gateway[4] = {0, 0, 0, 0};
+    uint8_t dns[4] = {0, 0, 0, 0};
+    uint32_t lease_seconds = 0;
     uint32_t option_pos = 240;
     uint32_t bootp_length = udp_length - 8;
     while (option_pos < bootp_length) {
@@ -571,21 +648,56 @@ static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
         if (option_pos >= bootp_length) return;
         uint8_t option_length = bootp[option_pos++];
         if (option_length > bootp_length - option_pos) return;
-        if (code == 53 && option_length == 1)
-            message_type = bootp[option_pos];
-        if (code == 54 && option_length == 4) {
-            for (uint32_t i = 0; i < 4; ++i)
-                server_id[i] = bootp[option_pos + i];
+        const uint8_t *value = &bootp[option_pos];
+        if (code == 53 && option_length == 1) {
+            message_type = value[0];
+        } else if (code == 54 && option_length == 4) {
+            for (uint32_t i = 0; i < 4; ++i) server_id[i] = value[i];
+        } else if (code == 1 && option_length == 4) {
+            for (uint32_t i = 0; i < 4; ++i) netmask[i] = value[i];
+        } else if (code == 3 && option_length >= 4) {
+            for (uint32_t i = 0; i < 4; ++i) gateway[i] = value[i];
+        } else if (code == 6 && option_length >= 4) {
+            for (uint32_t i = 0; i < 4; ++i) dns[i] = value[i];
+        } else if (code == 51 && option_length == 4) {
+            lease_seconds = ((uint32_t)value[0] << 24) |
+                            ((uint32_t)value[1] << 16) |
+                            ((uint32_t)value[2] << 8) | value[3];
         }
         option_pos += option_length;
     }
 
-    if (message_type != 2) return; /* DHCP OFFER */
-    serial_write("DHCP_OFFER_RX address=");
-    serial_ipv4(&bootp[16]);
-    serial_write(" server=");
-    serial_ipv4(server_id);
-    serial_write("\n");
+    if (message_type == 2 && !dhcp_request_sent) { /* DHCPOFFER */
+        serial_write("DHCP_OFFER_RX address=");
+        serial_ipv4(&bootp[16]);
+        serial_write(" server=");
+        serial_ipv4(server_id);
+        serial_write("\n");
+        network_dhcp_request(&bootp[16], server_id);
+    } else if (message_type == 5 && dhcp_request_sent) { /* DHCPACK */
+        for (uint32_t i = 0; i < 4; ++i) {
+            network_config.address[i] = bootp[16 + i];
+            network_config.netmask[i] = netmask[i];
+            network_config.gateway[i] = gateway[i];
+            network_config.dns[i] = dns[i];
+        }
+        network_config.lease_seconds = lease_seconds;
+        network_config.configured = 1;
+        serial_write("DHCP_ACK_RX address=");
+        serial_ipv4(network_config.address);
+        serial_write(" mask=");
+        serial_ipv4(network_config.netmask);
+        serial_write(" gateway=");
+        serial_ipv4(network_config.gateway);
+        serial_write(" dns=");
+        serial_ipv4(network_config.dns);
+        serial_write(" lease=");
+        serial_hex(network_config.lease_seconds);
+        serial_write("\n");
+    } else if (message_type == 6) {
+        serial_write("DHCP_NAK_RX\n");
+        dhcp_request_sent = 0;
+    }
 }
 
 static void network_poll(void) {
