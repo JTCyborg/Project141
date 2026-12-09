@@ -70,6 +70,12 @@ struct interrupt_frame {
 };
 
 static struct idt_gate idt[256] __attribute__((aligned(16)));
+static uint8_t cursor_visible = 1;
+static volatile uint64_t timer_ticks;
+static uint64_t cursor_last_blink_tick;
+static volatile uint8_t keyboard_queue[128];
+static volatile uint8_t keyboard_head;
+static volatile uint8_t keyboard_tail;
 
 /* IRQ handlers deliberately make no function calls. */
 __attribute__((interrupt))
@@ -311,11 +317,6 @@ static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
 static uint8_t cursor_visible = 1;
-static volatile uint64_t timer_ticks;
-static uint64_t cursor_last_blink_tick;
-static volatile uint8_t keyboard_queue[128];
-static volatile uint8_t keyboard_head;
-static volatile uint8_t keyboard_tail;
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
 static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color);
