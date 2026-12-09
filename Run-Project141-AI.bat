@@ -54,7 +54,7 @@ echo.
 echo [3/4] Starting the autonomous worker...
 set "WORKSPACE=%~dp0..\141-agent-work-%RANDOM%-%RANDOM%"
 echo Workspace: "%WORKSPACE%"
-py -3 "%~dp0agent\worker.py" --server http://127.0.0.1:8787 --source "%~dp0." --workspace "%WORKSPACE%" --iterations 3
+py -3 "%~dp0agent\worker.py" --server http://127.0.0.1:8787 --source "%~dp0." --workspace "%WORKSPACE%" --iterations 1
 if errorlevel 1 (
     echo.
     echo Worker reported an error. Its workspace, if created, is preserved.
