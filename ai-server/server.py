@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Project141 AI gateway: authenticated agent sessions and model-backed planning."""
+from __future__ import annotations
+import json, os, secrets, time, urllib.error, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
+from typing import Any
+
+HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
+PORT = int(os.environ.get("PROJECT141_PORT", "8787"))
+MODEL_ENDPOINT = os.environ.get("PROJECT141_MODEL_ENDPOINT", "http://127.0.0.1:1234/v1/chat/completions")
+MODEL_NAME = os.environ.get("PROJECT141_MODEL_NAME", "local-model")
+MODEL_API_KEY = os.environ.get("PROJECT141_MODEL_API_KEY", "")
+SESSION_TTL = int(os.environ.get("PROJECT141_SESSION_TTL", "3600"))
+MAX_BODY = 1024 * 1024
+SESSIONS: dict[str, dict[str, Any]] = {}
+LOCK = Lock()
+ALLOWED = {"inspect", "design", "write_source_proposal", "build", "test", "review"}
+SYSTEM_PROMPT = """You are the planning component of Project141, an autonomous OS development system.
+Return exactly one JSON object with keys summary (string) and steps (array).
+Each step has id (string), kind (one of inspect, design, write_source_proposal, build, test, review),
+description (string), inputs (object). Propose work only. Never request shell execution,
+arbitrary commands, credentials, network scanning, physical disk writes, partitioning,
+formatting or installation. Never claim an operation was executed. Maximum 12 steps.
+If unsafe or underspecified, explain in summary and propose safe inspection or clarification."""
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def validate_plan(plan: Any) -> dict[str, Any]:
+    if not isinstance(plan, dict):
+        raise ApiError(502, "plan_must_be_an_object")
+    summary, steps = plan.get("summary"), plan.get("steps")
+    if not isinstance(summary, str) or len(summary) > 4000:
+        raise ApiError(502, "invalid_plan_summary")
+    if not isinstance(steps, list) or len(steps) > 12:
+        raise ApiError(502, "invalid_plan_steps")
+    result, seen = [], set()
+    for step in steps:
+        if not isinstance(step, dict):
+            raise ApiError(502, "invalid_plan_step")
+        sid, kind = step.get("id"), step.get("kind")
+        desc, inputs = step.get("description"), step.get("inputs", {})
+        if not isinstance(sid, str) or not sid or len(sid) > 64 or sid in seen:
+            raise ApiError(502, "invalid_or_duplicate_step_id")
+        if kind not in ALLOWED:
+            raise ApiError(502, "unsupported_step_kind")
+        if not isinstance(desc, str) or len(desc) > 4000 or not isinstance(inputs, dict):
+            raise ApiError(502, "invalid_step_fields")
+        seen.add(sid)
+        result.append({"id": sid, "kind": kind, "description": desc, "inputs": inputs})
+    return {"summary": summary, "steps": result}
+
+
+def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
+    payload = {"model": MODEL_NAME, "temperature": 0.2,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(
+                {"goal": goal, "hardware_inventory": inventory}, ensure_ascii=False)},
+        ], "response_format": {"type": "json_object"}}
+    headers = {"Content-Type": "application/json"}
+    if MODEL_API_KEY:
+        headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=120) as response:
+            raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+        content = raw["choices"][0]["message"]["content"]
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        return validate_plan(json.loads(content))
+    except ApiError:
+        raise
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ApiError(502, "model_returned_invalid_response") from exc
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Project141-AI-Gateway/0.1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        print("project141-ai-server: " + (fmt % args))
+
+    def send_json(self, status: int, value: dict[str, Any]) -> None:
+        data = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def read_json(self) -> dict[str, Any]:
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError as exc:
+            raise ApiError(400, "invalid_content_length") from exc
+        if size <= 0 or size > MAX_BODY:
+            raise ApiError(413, "request_body_size_invalid")
+        try:
+            value = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ApiError(400, "invalid_json") from exc
+        if not isinstance(value, dict):
+            raise ApiError(400, "request_must_be_an_object")
+        return value
+
+    def authenticate(self, body: dict[str, Any]) -> dict[str, Any]:
+        sid, token = body.get("session_id"), body.get("session_token")
+        if not isinstance(sid, str) or not isinstance(token, str):
+            raise ApiError(401, "session_credentials_required")
+        with LOCK:
+            session = SESSIONS.get(sid)
+            if (not session or not secrets.compare_digest(session["token"], token)
+                    or session["expires_at"] < time.time()):
+                raise ApiError(401, "session_invalid_or_expired")
+            return session
+
+    def do_GET(self) -> None:
+        if self.path != "/v1/health":
+            self.send_json(404, {"error": "not_found"})
+            return
+        self.send_json(200, {"service": "project141-ai-gateway", "api_version": "1",
+                             "model_name": MODEL_NAME})
+
+    def do_POST(self) -> None:
+        try:
+            body = self.read_json()
+            if self.path == "/v1/sessions":
+                device = body.get("device_id")
+                inventory = body.get("inventory", {})
+                if not isinstance(device, str) or not device or len(device) > 128:
+                    raise ApiError(400, "invalid_device_id")
+                if not isinstance(inventory, dict):
+                    raise ApiError(400, "inventory_must_be_an_object")
+                sid, token = secrets.token_urlsafe(18), secrets.token_urlsafe(32)
+                expiry = int(time.time()) + SESSION_TTL
+                with LOCK:
+                    SESSIONS[sid] = {"token": token, "device_id": device,
+                                     "inventory": inventory, "expires_at": expiry}
+                self.send_json(201, {"session_id": sid, "session_token": token,
+                                     "expires_at": expiry, "protocol_version": "1"})
+                return
+            if self.path == "/v1/agent/plan":
+                session = self.authenticate(body)
+                goal = body.get("goal")
+                if not isinstance(goal, str) or not goal.strip() or len(goal) > 8000:
+                    raise ApiError(400, "invalid_goal")
+                plan = model_plan(goal.strip(), session["inventory"])
+                self.send_json(200, {"protocol_version": "1",
+                    "device_id": session["device_id"], "plan": plan,
+                    "execution_status": "proposal_only"})
+                return
+            if self.path == "/v1/agent/report":
+                session = self.authenticate(body)
+                report = body.get("report")
+                if not isinstance(report, dict) or len(json.dumps(report)) > 65536:
+                    raise ApiError(400, "invalid_or_oversized_report")
+                self.send_json(202, {"accepted": True, "device_id": session["device_id"],
+                    "stored": False, "note": "persistent audit storage is a later milestone"})
+                return
+            self.send_json(404, {"error": "not_found"})
+        except ApiError as exc:
+            self.send_json(exc.status, {"error": exc.message})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+
+def main() -> None:
+    print(f"Project141 AI gateway listening on {HOST}:{PORT}")
+    print(f"Model endpoint: {MODEL_ENDPOINT} (model={MODEL_NAME})")
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
