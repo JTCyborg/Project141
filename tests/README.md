@@ -34,3 +34,8 @@ The PMM smoke check validates initialization and two-page allocate/free accounti
 ## Test reporting
 
 Reports must identify commit, toolchain, emulator/firmware version, test command, exit status and log/artifact references. Emulator success must not be described as physical hardware validation.
+
+
+## ACPI platform discovery
+
+Both BIOS and UEFI smoke tests require `ACPI_READY` and `ACPI_MADT_READY`. The kernel validates the Limine-provided RSDP, root table and MADT checksums, then reports MADT processor, IOAPIC and interrupt-override entries. This is table discovery only; it does not initialize APIC/IOAPIC hardware.
