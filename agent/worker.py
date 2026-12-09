@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Isolated Project141 development worker; only applies bounded text changes."""
+from __future__ import annotations
+import argparse, hashlib, json, os, shutil, subprocess, sys, urllib.error, urllib.request
+from pathlib import Path, PurePosixPath
+
+ROOTS=("README.md","docs/","protocol/","bootstrap/","os/","tests/")
+EXTS={".md",".c",".h",".S",".sh",".py",".yml",".yaml",".json",".ld",".conf",".txt"}
+
+def request(url, body):
+    req=urllib.request.Request(url,data=json.dumps(body,ensure_ascii=False).encode(),
+        headers={"Content-Type":"application/json","Accept":"application/json"},method="POST")
+    try:
+        with urllib.request.urlopen(req,timeout=360) as r: value=json.loads(r.read(4*1024*1024))
+    except urllib.error.HTTPError as e: raise RuntimeError(f"gateway HTTP {e.code}: {e.read(4096).decode(errors='replace')}") from e
+    if not isinstance(value,dict): raise RuntimeError("invalid gateway response")
+    return value
+
+def allowed(name):
+    p=PurePosixPath(name)
+    return (p.as_posix()==name and not p.is_absolute() and ".." not in p.parts and "\\" not in name
+        and any(name==r or name.startswith(r) for r in ROOTS) and p.suffix in EXTS
+        and not name.startswith(("agent/","ai-server/")))
+
+def main():
+    ap=argparse.ArgumentParser(description="Project141 isolated AI development worker")
+    ap.add_argument("--server",default=os.getenv("PROJECT141_SERVER","http://127.0.0.1:8787"))
+    ap.add_argument("--source",type=Path,default=Path.cwd())
+    ap.add_argument("--workspace",type=Path,required=True,help="new isolated copy; existing folders are never overwritten")
+    ap.add_argument("--iterations",type=int,default=3)
+    ap.add_argument("--goal",default="Develop Project141's BIOS/UEFI bootstrap environment with an embedded AI agent connected to the local model; make concrete source changes, build and test them.")
+    args=ap.parse_args()
+    if not 1<=args.iterations<=10: ap.error("--iterations must be 1..10")
+    src,dst=args.source.resolve(),args.workspace.resolve()
+    if not src.is_dir() or dst==src or src in dst.parents or dst in src.parents or dst.exists():
+        raise RuntimeError("source must exist and workspace must be a new separate directory")
+    dst.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copytree(src,dst,ignore=shutil.ignore_patterns(".git","__pycache__","*.pyc"))
+    if (dst/"build"/"out").exists(): shutil.rmtree(dst/"build"/"out")
+    base=args.server.rstrip("/")
+    sidata=request(base+"/v1/sessions",{"device_id":"worker-"+hashlib.sha256(str(dst).encode()).hexdigest()[:16],
+        "inventory":{"agent_type":"host_development_worker","target_hardware":{"status":"not_probed"},"workspace_mode":"isolated_copy"}})
+    sid,token=sidata.get("session_id"),sidata.get("session_token")
+    if not isinstance(sid,str) or not isinstance(token,str): raise RuntimeError("session credentials missing")
+    for n in range(1,args.iterations+1):
+        manifest=[]; total=0
+        for rootname in ("README.md","docs","protocol","bootstrap","os","tests"):
+            root=dst/rootname
+            files=[root] if root.is_file() else sorted(root.rglob("*")) if root.is_dir() else []
+            for f in files:
+                if not f.is_file(): continue
+                rel=f.relative_to(dst).as_posix()
+                if not allowed(rel) or f.stat().st_size>32768: continue
+                try: data=f.read_text(encoding="utf-8")
+                except (UnicodeError,OSError): continue
+                size=len(data.encode())
+                if len(manifest)>=80 or total+size>512*1024: break
+                manifest.append({"path":rel,"content":data}); total+=size
+        result=request(base+"/v1/agent/iteration",{"session_id":sid,"session_token":token,"goal":args.goal,"workspace_manifest":manifest})
+        task=result.get("iteration")
+        if not isinstance(task,dict): raise RuntimeError("model did not return an iteration")
+        print(f"\n=== Iteration {n}/{args.iterations} ===\n{task.get('summary','')}")
+        changed=[]
+        for item in task.get("files",[]):
+            name,body=item["path"],item["content"]
+            if not allowed(name) or not isinstance(body,str) or len(body.encode())>65536: raise RuntimeError("model change rejected by worker")
+            target=(dst/Path(*PurePosixPath(name).parts)).resolve()
+            if dst not in target.parents: raise RuntimeError("path escaped workspace")
+            target.parent.mkdir(parents=True,exist_ok=True)
+            tmp=target.with_name(target.name+".p141-tmp"); tmp.write_text(body,encoding="utf-8",newline="")
+            os.replace(tmp,target); changed.append(name)
+        print("Changed files:",", ".join(changed) if changed else "(none)")
+        outcomes=[]
+        for job in task.get("jobs",[]):
+            if job=="python-tests":
+                cmd=[sys.executable,"-m","unittest","discover","-s","tests","-p","test_*.py"]
+            elif job=="wsl-build":
+                if os.name=="nt":
+                    import shlex
+                    wslpath=subprocess.run(["wsl.exe","wslpath","-u",str(dst)],capture_output=True,text=True,timeout=15,check=True).stdout.strip()
+                    cmd=["wsl.exe","bash","-lc","cd "+shlex.quote(wslpath)+" && make"]
+                else: cmd=["bash","-lc","make"]
+            else: raise RuntimeError("non-allow-listed job rejected: "+str(job))
+            try:
+                p=subprocess.run(cmd,cwd=dst,capture_output=True,text=True,timeout=600)
+                outcome={"job":job,"returncode":p.returncode,"output":(p.stdout+"\n"+p.stderr)[-20000:]}
+            except subprocess.TimeoutExpired as e:
+                outcome={"job":job,"returncode":124,"output":str(e)[-20000:]}
+            outcomes.append(outcome); print(f"\n[{job}] exit={outcome['returncode']}\n{outcome['output']}")
+        request(base+"/v1/agent/report",{"session_id":sid,"session_token":token,
+            "report":{"event":"iteration_complete","iteration":n,"changed_files":changed,"jobs":outcomes}})
+        if not changed and not outcomes: print("No changes/jobs proposed; stopping."); break
+        if any(x["returncode"] for x in outcomes):
+            args.goal+="\nRepair the previous failed checks. Results: "+json.dumps(outcomes,ensure_ascii=False)
+    print("\nWorkspace preserved:",dst)
+    print("Source checkout was not modified. Review workspace changes before merging.")
+    return 0
+
+if __name__=="__main__":
+    try: raise SystemExit(main())
+    except (RuntimeError,OSError,subprocess.SubprocessError) as e:
+        print("Project141 worker error:",e,file=sys.stderr); raise SystemExit(1)
