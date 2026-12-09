@@ -47,6 +47,139 @@ static void serial_hex(uint64_t value) {
     }
 }
 
+/* Interrupt descriptor table: exceptions are enabled first; hardware IRQs stay masked. */
+struct idt_gate {
+    uint16_t offset_low;
+    uint16_t selector;
+    uint8_t ist;
+    uint8_t attributes;
+    uint16_t offset_middle;
+    uint32_t offset_high;
+    uint32_t reserved;
+} __attribute__((packed));
+
+struct idt_pointer {
+    uint16_t limit;
+    uint64_t base;
+} __attribute__((packed));
+
+struct interrupt_frame {
+    uint64_t instruction_pointer;
+    uint64_t code_segment;
+    uint64_t flags;
+};
+
+static struct idt_gate idt[256] __attribute__((aligned(16)));
+
+static uint16_t read_code_segment(void) {
+    uint16_t selector;
+    __asm__ volatile ("mov %%cs, %0" : "=r"(selector));
+    return selector;
+}
+
+static void idt_set_gate(uint8_t vector, void (*handler)(void)) {
+    uint64_t address = (uint64_t)handler;
+    idt[vector].offset_low = (uint16_t)address;
+    idt[vector].selector = read_code_segment();
+    idt[vector].ist = 0;
+    idt[vector].attributes = 0x8e; /* present, ring 0, 64-bit interrupt gate */
+    idt[vector].offset_middle = (uint16_t)(address >> 16);
+    idt[vector].offset_high = (uint32_t)(address >> 32);
+    idt[vector].reserved = 0;
+}
+
+static void exception_report(uint64_t vector, uint64_t error,
+                             const struct interrupt_frame *frame) {
+    __asm__ volatile ("cli");
+    serial_write("\nFATAL CPU EXCEPTION vector=");
+    serial_hex(vector);
+    serial_write(" error=");
+    serial_hex(error);
+    serial_write(" rip=");
+    serial_hex(frame->instruction_pointer);
+    serial_write(" cs=");
+    serial_hex(frame->code_segment);
+    serial_write(" rflags=");
+    serial_hex(frame->flags);
+    serial_write("\nCPU HALTED\n");
+    for (;;) __asm__ volatile ("cli; hlt");
+}
+
+#define DEFINE_EXCEPTION_NOERR(n) \
+    __attribute__((interrupt)) \
+    static void exception_##n(struct interrupt_frame *frame) { \
+        exception_report((n), 0, frame); \
+    }
+
+#define DEFINE_EXCEPTION_ERROR(n) \
+    __attribute__((interrupt)) \
+    static void exception_##n(struct interrupt_frame *frame, uint64_t error) { \
+        exception_report((n), error, frame); \
+    }
+
+DEFINE_EXCEPTION_NOERR(0)
+DEFINE_EXCEPTION_NOERR(1)
+DEFINE_EXCEPTION_NOERR(2)
+DEFINE_EXCEPTION_NOERR(3)
+DEFINE_EXCEPTION_NOERR(4)
+DEFINE_EXCEPTION_NOERR(5)
+DEFINE_EXCEPTION_NOERR(6)
+DEFINE_EXCEPTION_NOERR(7)
+DEFINE_EXCEPTION_ERROR(8)
+DEFINE_EXCEPTION_NOERR(9)
+DEFINE_EXCEPTION_ERROR(10)
+DEFINE_EXCEPTION_ERROR(11)
+DEFINE_EXCEPTION_ERROR(12)
+DEFINE_EXCEPTION_ERROR(13)
+DEFINE_EXCEPTION_ERROR(14)
+DEFINE_EXCEPTION_NOERR(15)
+DEFINE_EXCEPTION_NOERR(16)
+DEFINE_EXCEPTION_ERROR(17)
+DEFINE_EXCEPTION_NOERR(18)
+DEFINE_EXCEPTION_NOERR(19)
+DEFINE_EXCEPTION_NOERR(20)
+DEFINE_EXCEPTION_ERROR(21)
+DEFINE_EXCEPTION_NOERR(22)
+DEFINE_EXCEPTION_NOERR(23)
+DEFINE_EXCEPTION_NOERR(24)
+DEFINE_EXCEPTION_NOERR(25)
+DEFINE_EXCEPTION_NOERR(26)
+DEFINE_EXCEPTION_NOERR(27)
+DEFINE_EXCEPTION_NOERR(28)
+DEFINE_EXCEPTION_ERROR(29)
+DEFINE_EXCEPTION_ERROR(30)
+DEFINE_EXCEPTION_NOERR(31)
+
+static void idt_init(void) {
+    static void (*const handlers[32])(void) = {
+        (void (*)(void))exception_0,  (void (*)(void))exception_1,
+        (void (*)(void))exception_2,  (void (*)(void))exception_3,
+        (void (*)(void))exception_4,  (void (*)(void))exception_5,
+        (void (*)(void))exception_6,  (void (*)(void))exception_7,
+        (void (*)(void))exception_8,  (void (*)(void))exception_9,
+        (void (*)(void))exception_10, (void (*)(void))exception_11,
+        (void (*)(void))exception_12, (void (*)(void))exception_13,
+        (void (*)(void))exception_14, (void (*)(void))exception_15,
+        (void (*)(void))exception_16, (void (*)(void))exception_17,
+        (void (*)(void))exception_18, (void (*)(void))exception_19,
+        (void (*)(void))exception_20, (void (*)(void))exception_21,
+        (void (*)(void))exception_22, (void (*)(void))exception_23,
+        (void (*)(void))exception_24, (void (*)(void))exception_25,
+        (void (*)(void))exception_26, (void (*)(void))exception_27,
+        (void (*)(void))exception_28, (void (*)(void))exception_29,
+        (void (*)(void))exception_30, (void (*)(void))exception_31
+    };
+
+    for (uint32_t i = 0; i < 32; ++i)
+        idt_set_gate((uint8_t)i, handlers[i]);
+
+    struct idt_pointer pointer = {
+        .limit = (uint16_t)(sizeof(idt) - 1),
+        .base = (uint64_t)idt
+    };
+    __asm__ volatile ("lidt %0" : : "m"(pointer));
+}
+
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t requests_start_marker[4] = LIMINE_REQUESTS_START_MARKER;
 
@@ -394,8 +527,11 @@ static void fb_show_boot_info(void) {
 
 __attribute__((noreturn))
 void _start(void) {
+    __asm__ volatile ("cli");
     serial_init();
     serial_write("\nProject141 x86-64 kernel\n");
+    idt_init();
+    serial_write("IDT_EXCEPTIONS_READY (vectors 0-31); hardware IRQs remain disabled\n");
 
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         serial_write("ERROR: bootloader does not support requested Limine base revision\n");
@@ -456,7 +592,7 @@ void _start(void) {
     }
 
     serial_write("PROJECT141_BOOT_OK\n");
-    serial_write("Kernel milestone 2 framebuffer console active; system halted safely.\n");
+    serial_write("Kernel interactive console active; exception handlers installed; hardware IRQs remain disabled.\n");
 
     pit_last_count = pit_read_counter0();
     for (;;) {
