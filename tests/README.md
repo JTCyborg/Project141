@@ -1,41 +1,30 @@
-## Current automated tests
+# Project141 tests
 
-`tests/run-qemu-smoke.sh` boots the generated hybrid ISO twice:
-- QEMU with SeaBIOS (legacy BIOS path).
-- QEMU with OVMF (UEFI x86-64 path).
+## Agent/server API tests
 
-Both runs must emit `FRAMEBUFFER_CONSOLE_OK`, `PROJECT141_BOOT_OK`, `PMM_READY`, `PMM_SELFTEST_OK`, `VMM_READY`, `VMM_SELFTEST_OK`, `HEAP_READY`, `HEAP_SELFTEST_OK`, `PIC_IRQ0_IRQ1_READY` and `PIT_IRQ0_DELIVERED` through emulated COM1. The final marker confirms that PIT IRQ0 reached the CPU after interrupts were enabled. QEMU is stopped by the test timeout because the kernel intentionally continues running.
+Run from the repository root with Python 3.10+:
 
-## Manual console check
+    python3 -m unittest discover -s tests -p 'test_*.py'
 
-In a QEMU GTK window with a PS/2-compatible keyboard, verify `HELP`, `INFO`, `CLEAR` and Backspace. `PS2_IRQ1_DELIVERED` should appear in the serial log after a key press. This is an emulator-only manual check; it does not validate USB HID or physical-machine compatibility.
+These tests cover gateway health, temporary session creation, authenticated
+model-plan flow (with a deterministic model stub), rejection of invalid session
+tokens and rejection of unsupported operation kinds.
 
-## Current validation limits
+The tests do not require a running model server.
 
-The PMM smoke check validates initialization and two-page allocate/free accounting. The VMM smoke check maps a PMM frame into an unused high-half virtual region, verifies virtual read/write and translation, then unmaps and frees the frame. The heap smoke check validates 16-byte alignment, payload integrity, split/coalesce behavior, dynamic growth, and rejection of zero-size, oversized and double-free operations. All run under BIOS and UEFI emulation. They do not yet validate allocator exhaustion, arbitrary memory-map fuzz cases, user mappings, permission faults, NX/W^X, huge pages, page-table reclamation, heap shrinking, physical hardware, APIC/IOAPIC, SMP, storage, networking or installation.
+## BIOS/UEFI boot smoke tests
 
-## Required test environments
+Install QEMU x86-64 and OVMF, then run:
 
-- QEMU + OVMF for x86-64 UEFI.
-- QEMU + SeaBIOS for legacy BIOS.
-- Serial output captured as test artifacts.
-- Host-side unit tests for protocol parsing, manifest validation, authorization and boot-info validation (planned).
+    bash tests/run-qemu-smoke.sh
 
-## Required safety tests
+The smoke suite boots the current Limine-based kernel prototype under legacy
+BIOS and UEFI and checks serial markers for the existing kernel bring-up
+facilities. It does not yet test a native target agent or target-side networking.
 
-- Invalid or expired artifact signature is rejected.
-- Protocol major-version mismatch is rejected.
-- Missing authorization never writes a target.
-- Authorization for a different device is rejected.
-- Authorization for a different plan digest is rejected.
-- Device identity change between preview and write is rejected.
-- Interrupted writes enter recovery and are not blindly replayed.
+## Test interpretation
 
-## Test reporting
-
-Reports must identify commit, toolchain, emulator/firmware version, test command, exit status and log/artifact references. Emulator success must not be described as physical hardware validation.
-
-
-## ACPI platform discovery
-
-Both BIOS and UEFI smoke tests require `ACPI_READY` and `ACPI_MADT_READY`. The kernel validates the Limine-provided RSDP, root table and MADT checksums, then reports MADT processor, IOAPIC and interrupt-override entries. This is table discovery only; it does not initialize APIC/IOAPIC hardware.
+Host API tests prove only the host-side protocol implementation. They do not
+prove that the booted Project141 image can reach the AI server. That requires
+the native bootstrap network and agent integration milestone. QEMU success
+does not establish physical-PC compatibility.
