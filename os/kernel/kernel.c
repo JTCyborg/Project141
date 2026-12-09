@@ -788,7 +788,8 @@ void _start(void) {
     }
 
     if (pci_info->has_virtio_network) {
-        int net_result = virtio_net_init(&pci_info->first_virtio_network,\n                                        hhdm_request.response->offset);
+        int net_result = virtio_net_init(&pci_info->first_virtio_network,
+                                        hhdm_request.response->offset);
         if (net_result == 0) {
             const struct virtio_net_info *net = virtio_net_get_info();
             serial_write("VIRTIO_NET_TRANSPORT_READY IO_BASE=");
