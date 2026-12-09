@@ -97,17 +97,32 @@ static int checksum_valid(const void *data, uint32_t length) {
     return sum == 0;
 }
 
-static const void *physical_pointer(uint64_t physical) {
-    if (physical == 0) return 0;
+static const void *physical_pointer_range(uint64_t physical,
+                                               uint32_t length) {
+    if (physical == 0 || length == 0 ||
+        physical > UINT64_MAX - (uint64_t)length) return 0;
+
+    uint64_t first_page = physical & ~4095ULL;
+    uint64_t last_byte = physical + length - 1ULL;
+    uint64_t last_page = last_byte & ~4095ULL;
+    for (uint64_t page = first_page;; page += 4096ULL) {
+        if (vmm_map_physical(page) == 0) return 0;
+        if (page == last_page) break;
+        if (page > UINT64_MAX - 4096ULL) return 0;
+    }
     return (const void *)(uintptr_t)vmm_map_physical(physical);
 }
 
 static const struct acpi_sdt_header *get_table(uint64_t physical) {
     const struct acpi_sdt_header *header =
-        (const struct acpi_sdt_header *)physical_pointer(physical);
+        (const struct acpi_sdt_header *)physical_pointer_range(
+            physical, sizeof(struct acpi_sdt_header));
     if (header == 0 || header->length < sizeof(*header) ||
         header->length > ACPI_MAX_TABLE_BYTES) return 0;
-    if (!checksum_valid(header, header->length)) return 0;
+
+    header = (const struct acpi_sdt_header *)physical_pointer_range(
+        physical, header->length);
+    if (header == 0 || !checksum_valid(header, header->length)) return 0;
     return header;
 }
 
@@ -193,7 +208,8 @@ int acpi_init(uint64_t rsdp_physical_address, uint64_t hhdm_offset) {
 
     if (rsdp_physical_address == 0) return -1;
     const struct rsdp_v1 *rsdp =
-        (const struct rsdp_v1 *)physical_pointer(rsdp_physical_address);
+        (const struct rsdp_v1 *)physical_pointer_range(
+            rsdp_physical_address, 4096U);
     if (rsdp == 0) return -1;
     if (!bytes_equal(rsdp->signature, "RSD PTR ", 8) ||
         !checksum_valid(rsdp, ACPI_RSDP_V1_SIZE)) return -1;
