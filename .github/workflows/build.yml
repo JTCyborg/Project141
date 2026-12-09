@@ -25,6 +25,9 @@ jobs:
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
+      - name: Validate Python agent sources
+        run: python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py tests/test_agent_api.py
+
       - name: Build x86-64 kernel and hybrid boot ISO
         run: make
 
