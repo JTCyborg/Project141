@@ -82,6 +82,8 @@ static uint64_t cursor_last_blink_tick;
 static volatile uint8_t keyboard_queue[128];
 static volatile uint8_t keyboard_head;
 static volatile uint8_t keyboard_tail;
+static uint8_t network_rx_buffer[2048];
+static uint32_t network_rx_packets;
 
 /* IRQ handlers deliberately make no function calls. */
 __attribute__((interrupt))
@@ -451,6 +453,28 @@ static void keyboard_process_scancode(uint8_t scan) {
         command_line[command_length++] = keymap[scan];
         command_line[command_length] = 0;
         console_draw_prompt();
+    }
+}
+
+static void network_poll(void) {
+    int length = virtio_net_receive(network_rx_buffer,
+                                    sizeof(network_rx_buffer));
+    if (length <= 0) return;
+
+    ++network_rx_packets;
+    if (network_rx_packets <= 16) {
+        uint16_t ether_type = 0;
+        if (length >= 14) {
+            ether_type = (uint16_t)(((uint16_t)network_rx_buffer[12] << 8) |
+                                    network_rx_buffer[13]);
+        }
+        serial_write("VIRTIO_NET_RX_FRAME count=");
+        serial_hex(network_rx_packets);
+        serial_write(" length=");
+        serial_hex((uint64_t)length);
+        serial_write(" ethertype=");
+        serial_hex(ether_type);
+        serial_write("\n");
     }
 }
 
@@ -891,6 +915,7 @@ void _start(void) {
             serial_write("PIT_IRQ0_DELIVERED\\n");
         }
         keyboard_poll();
+        network_poll();
         if (framebuffer_active) cursor_blink_poll();
         __asm__ volatile ("pause");
     }
