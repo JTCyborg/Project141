@@ -45,6 +45,10 @@ static struct virtio_net_info net_info;
 static struct virtqueue rx_queue;
 static struct virtqueue tx_queue;
 static uint64_t rx_buffer_physical[VIRTIO_QUEUE_LIMIT];
+static uint64_t tx_buffer_physical[VIRTIO_QUEUE_LIMIT];
+static uint16_t rx_last_used;
+static uint16_t tx_last_used;
+static uint16_t tx_next_descriptor;
 static uint64_t hhdm_base;
 
 static inline void outb(uint16_t port, uint8_t value) {
@@ -164,6 +168,16 @@ static int queue_initialize(uint16_t io_base, uint16_t queue_index,
         }
         __asm__ volatile ("" : : : "memory");
         *queue->available_index = queue_size;
+    } else {
+        for (uint16_t i = 0; i < queue_size; ++i) {
+            uint64_t buffer = pmm_alloc_page_below(VIRTIO_DMA_LIMIT);
+            if (buffer == 0) return -4;
+            tx_buffer_physical[i] = buffer;
+            queue->descriptors[i].address = buffer;
+            queue->descriptors[i].length = 0;
+            queue->descriptors[i].flags = 0;
+            queue->descriptors[i].next = 0;
+        }
     }
 
     /* Legacy virtio uses a page-aligned queue PFN, not a 64-bit address. */
@@ -176,8 +190,13 @@ int virtio_net_init(const struct pci_device_info *device,
     net_info = (struct virtio_net_info){0};
     rx_queue = (struct virtqueue){0};
     tx_queue = (struct virtqueue){0};
-    for (uint32_t i = 0; i < VIRTIO_QUEUE_LIMIT; ++i)
+    for (uint32_t i = 0; i < VIRTIO_QUEUE_LIMIT; ++i) {
         rx_buffer_physical[i] = 0;
+        tx_buffer_physical[i] = 0;
+    }
+    rx_last_used = 0;
+    tx_last_used = 0;
+    tx_next_descriptor = 0;
 
     if (device == 0 || device->vendor_id != VIRTIO_VENDOR_ID ||
         device->device_id != VIRTIO_NET_DEVICE) return -1;
@@ -235,6 +254,9 @@ int virtio_net_init(const struct pci_device_info *device,
     outb((uint16_t)(io_base + 18u),
          VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
          VIRTIO_STATUS_DRIVER_OK);
+    /* Make the initially populated RX ring visible to the device. */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    outw((uint16_t)(io_base + 16u), 0);
 
     net_info.driver_present = 1;
     net_info.queues_ready = 1;
@@ -243,4 +265,115 @@ int virtio_net_init(const struct pci_device_info *device,
 
 const struct virtio_net_info *virtio_net_get_info(void) {
     return &net_info;
+}
+
+
+#define VIRTIO_NET_HEADER_SIZE 10u
+#define VIRTIO_TX_TIMEOUT      10000000u
+
+static void copy_to_volatile(volatile uint8_t *destination,
+                             const uint8_t *source, uint32_t length) {
+    for (uint32_t i = 0; i < length; ++i) destination[i] = source[i];
+}
+
+static void copy_from_volatile(uint8_t *destination,
+                               const volatile uint8_t *source,
+                               uint32_t length) {
+    for (uint32_t i = 0; i < length; ++i) destination[i] = source[i];
+}
+
+/*
+ * Return one Ethernet frame from the RX used ring.
+ * The legacy virtio-net header is stripped before copying to the caller.
+ * Returns frame length, 0 when no frame is ready, or a negative error.
+ */
+int virtio_net_receive(uint8_t *buffer, uint16_t capacity) {
+    if (!net_info.queues_ready || buffer == 0 || capacity == 0) return -1;
+
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    uint16_t device_used = *rx_queue.used_index;
+    if (rx_last_used == device_used) return 0;
+
+    volatile struct virtq_used_element *element =
+        &rx_queue.used_ring[rx_last_used % rx_queue.size];
+    uint32_t descriptor_id = element->id;
+    uint32_t received_length = element->length;
+    ++rx_last_used;
+
+    if (descriptor_id >= rx_queue.size) return -2;
+
+    uint32_t frame_length = received_length >= VIRTIO_NET_HEADER_SIZE
+        ? received_length - VIRTIO_NET_HEADER_SIZE : 0;
+    uint32_t copy_length = frame_length < capacity ? frame_length : capacity;
+
+    if (copy_length != 0) {
+        volatile uint8_t *source =
+            (volatile uint8_t *)(uintptr_t)
+                (hhdm_base + rx_buffer_physical[descriptor_id] +
+                 VIRTIO_NET_HEADER_SIZE);
+        copy_from_volatile(buffer, source, copy_length);
+    }
+
+    /* Recycle the descriptor even when the caller's buffer was too small. */
+    rx_queue.descriptors[descriptor_id].length = VIRTIO_RX_BUFFER_SIZE;
+    rx_queue.descriptors[descriptor_id].flags = VIRTQ_DESC_F_WRITE;
+    uint16_t available = *rx_queue.available_index;
+    rx_queue.available_ring[available % rx_queue.size] =
+        (uint16_t)descriptor_id;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    *rx_queue.available_index = (uint16_t)(available + 1u);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    outw((uint16_t)(net_info.io_base + 16u), 0);
+
+    if (frame_length == 0) return -3;
+    if (frame_length > capacity) return -4;
+    return (int)frame_length;
+}
+
+/*
+ * Send one Ethernet frame using a synchronous legacy virtio TX submission.
+ * The caller owns the source buffer; its contents are copied into DMA memory.
+ */
+int virtio_net_send(const uint8_t *frame, uint16_t length) {
+    if (!net_info.queues_ready || frame == 0 ||
+        length < 14u || length > 1514u) return -1;
+
+    uint16_t descriptor_id = tx_next_descriptor;
+    tx_next_descriptor = (uint16_t)((tx_next_descriptor + 1u) %
+                                    tx_queue.size);
+
+    volatile uint8_t *destination =
+        (volatile uint8_t *)(uintptr_t)
+            (hhdm_base + tx_buffer_physical[descriptor_id]);
+    for (uint32_t i = 0; i < VIRTIO_NET_HEADER_SIZE; ++i)
+        destination[i] = 0;
+    copy_to_volatile(destination + VIRTIO_NET_HEADER_SIZE,
+                     frame, length);
+
+    tx_queue.descriptors[descriptor_id].address =
+        tx_buffer_physical[descriptor_id];
+    tx_queue.descriptors[descriptor_id].length =
+        (uint32_t)VIRTIO_NET_HEADER_SIZE + length;
+    tx_queue.descriptors[descriptor_id].flags = 0;
+    tx_queue.descriptors[descriptor_id].next = 0;
+
+    uint16_t available = *tx_queue.available_index;
+    tx_queue.available_ring[available % tx_queue.size] = descriptor_id;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    *tx_queue.available_index = (uint16_t)(available + 1u);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    outw((uint16_t)(net_info.io_base + 16u), 1);
+
+    for (uint32_t spin = 0; spin < VIRTIO_TX_TIMEOUT; ++spin) {
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        if (*tx_queue.used_index != tx_last_used) {
+            volatile struct virtq_used_element *element =
+                &tx_queue.used_ring[tx_last_used % tx_queue.size];
+            uint32_t completed_id = element->id;
+            ++tx_last_used;
+            return completed_id == descriptor_id ? (int)length : -2;
+        }
+        __asm__ volatile ("pause");
+    }
+    return -3;
 }
