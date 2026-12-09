@@ -11,16 +11,16 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-and-boot-test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build tools
+      - name: Install build and emulator tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make curl xorriso
+          sudo apt-get install -y build-essential clang lld make curl xorriso qemu-system-x86 ovmf
 
       - name: Build x86-64 kernel and hybrid boot ISO
         run: make
@@ -31,7 +31,11 @@ jobs:
           readelf -h build/out/kernel.elf
           readelf -l build/out/kernel.elf
 
-      - name: Upload boot artifacts
+      - name: Boot test under legacy BIOS and UEFI
+        run: bash tests/run-qemu-smoke.sh
+
+      - name: Upload boot artifacts and serial logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: project141-boot-prototype
@@ -39,3 +43,4 @@ jobs:
             build/out/kernel.elf
             build/out/project141.iso
             build/out/SHA256SUMS
+            build/out/test-logs/*.log
