@@ -1,11 +1,11 @@
 # Project141 Agent API v1
 
-The first executable boundary between the bootstrap agent and remote AI gateway.
+The executable boundary between the development agent and AI gateway.
 All request and response bodies are UTF-8 JSON objects.
 
 ## Transport
 
-- The target initiates all connections; the server does not connect inbound.
+- The client initiates all connections.
 - Production MUST use HTTPS with certificate validation.
 - Plain HTTP is only for isolated development networks and QEMU tests.
 - Request bodies are limited to 1 MiB; reports are limited to 64 KiB.
@@ -13,42 +13,45 @@ All request and response bodies are UTF-8 JSON objects.
 
 ## GET /v1/health
 
-Returns service identity and configured model name. Liveness only; it does not
-prove the model backend is reachable.
+Returns service identity and configured model name. Liveness only.
 
 ## POST /v1/sessions
 
-Request fields: device_id (non-empty string) and inventory (JSON object).
-
-Response 201 fields: session_id, session_token, expires_at (Unix seconds),
-protocol_version. The token is short-lived and remains in agent memory. It is
-not a permanent device identity or an installation authorization.
+Request: `device_id` and `inventory`.
+Response: `session_id`, short-lived `session_token`, `expires_at`,
+`protocol_version`. Sessions are held in memory.
 
 ## POST /v1/agent/plan
 
-Request fields: session_id, session_token, goal. The gateway forwards the goal
-and inventory to the configured OpenAI-compatible Chat Completions endpoint.
+Request: authenticated session and `goal`.
+Response: validated proposal with up to 12 steps. This endpoint does not
+execute steps or edit files.
 
-Response fields: protocol_version, device_id, execution_status="proposal_only",
-plan. Plan contains summary and up to 12 ordered steps. Each step has id, kind,
-description and inputs. Allowed kinds: inspect, design, write_source_proposal,
-build, test, review.
+## POST /v1/agent/iteration
 
-The gateway validates structure and bounds. It does not execute steps or treat
-model output as trusted code.
+Request: authenticated session, goal and `workspace_manifest` (up to 80
+UTF-8 text files, 512 KiB total, 32 KiB per file).
+
+Response: `iteration` with a summary, up to five complete file replacements
+(up to 160 KiB total, 64 KiB per file), and optional jobs. Permitted paths are
+limited to root README and files under `docs/`, `protocol/`, `bootstrap/`,
+`os/` and `tests/`. Agent and gateway implementation paths are protected.
+Permitted jobs are exactly `python-tests` and `wsl-build`. No shell command is
+accepted from the model.
+
+The host worker applies these changes only in a newly-created isolated copy of
+the source checkout. It runs only the named allow-listed jobs.
 
 ## POST /v1/agent/report
 
-Accepts a bounded JSON report for the authenticated session. The prototype
-acknowledges but does not persist the report.
+Accepts a bounded JSON report for the authenticated session. The current
+prototype acknowledges the report but does not persist it across restarts.
 
-## Security limits of v1
+## Security limits
 
 - Random expiring session tokens are compared in constant time.
-- The model cannot issue shell commands through this API.
-- There is no disk-write, partition, format or install endpoint.
+- Model output is untrusted and must pass gateway and worker validation.
+- There is no physical disk write, partition, format or install endpoint.
 - No production enrollment, durable audit storage, artifact signatures,
   resumable jobs or mutual TLS yet.
-- Sessions are memory-only; a server restart invalidates them.
-- Model responses are untrusted proposals. A later policy engine must validate
-  generated source, builds and signed artifacts before target-side execution.
+- The host worker is not the native agent embedded in the boot ISO.
