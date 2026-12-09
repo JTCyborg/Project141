@@ -5,21 +5,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ISO="$ROOT/build/out/project141.iso"
 LOG_DIR="$ROOT/build/out/test-logs"
 OVMF_CODE="${OVMF_CODE:-}"
+OVMF_VARS="${OVMF_VARS:-}"
 
 command -v qemu-system-x86_64 >/dev/null 2>&1 || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
 command -v timeout >/dev/null 2>&1 || { echo "timeout is required" >&2; exit 1; }
 [[ -f "$ISO" ]] || { echo "ISO not found; run make first: $ISO" >&2; exit 1; }
 
 if [[ -z "$OVMF_CODE" ]]; then
-    for candidate in \
-        /usr/share/OVMF/OVMF_CODE.fd \
-        /usr/share/OVMF/OVMF_CODE_4M.fd \
-        /usr/share/edk2/ovmf/OVMF_CODE.fd \
-        /usr/share/edk2/x64/OVMF_CODE.fd; do
-        if [[ -f "$candidate" ]]; then
-            OVMF_CODE="$candidate"
-            break
-        fi
+    for candidate in /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd; do
+        if [[ -f "$candidate" ]]; then OVMF_CODE="$candidate"; break; fi
     done
 fi
 if [[ -z "$OVMF_CODE" || ! -f "$OVMF_CODE" ]]; then
@@ -27,6 +21,18 @@ if [[ -z "$OVMF_CODE" || ! -f "$OVMF_CODE" ]]; then
 fi
 [[ -n "$OVMF_CODE" && -f "$OVMF_CODE" ]] || {
     echo "OVMF_CODE firmware image not found. Set OVMF_CODE to its path." >&2
+    exit 1
+}
+
+if [[ -z "$OVMF_VARS" ]]; then
+    vars_candidate="${OVMF_CODE/OVMF_CODE/OVMF_VARS}"
+    [[ -f "$vars_candidate" ]] && OVMF_VARS="$vars_candidate"
+fi
+if [[ -z "$OVMF_VARS" || ! -f "$OVMF_VARS" ]]; then
+    OVMF_VARS="$(find /usr/share -type f -name 'OVMF_VARS*.fd' -print -quit 2>/dev/null || true)"
+fi
+[[ -n "$OVMF_VARS" && -f "$OVMF_VARS" ]] || {
+    echo "OVMF_VARS firmware image not found. Set OVMF_VARS to its path." >&2
     exit 1
 }
 
@@ -53,6 +59,11 @@ run_case() {
     fi
     echo "$name: PASS"
 }
+
 run_case "seabios"
-run_case "ovmf-uefi" -bios "$OVMF_CODE"
+cp "$OVMF_VARS" "$LOG_DIR/OVMF_VARS.fd"
+run_case "ovmf-uefi" \
+    -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
+    -drive "if=pflash,format=raw,file=$LOG_DIR/OVMF_VARS.fd"
+
 echo "BIOS and UEFI smoke tests passed."
