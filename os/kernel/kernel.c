@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "limine.h"
 #include "pmm.h"
+#include "vmm.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -259,6 +260,13 @@ static volatile struct limine_firmware_type_request firmware_request = {
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_memmap_request memmap_request = {
     .id = LIMINE_MEMMAP_REQUEST_ID,
+    .revision = 0,
+    .response = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_hhdm_request hhdm_request = {
+    .id = LIMINE_HHDM_REQUEST_ID,
     .revision = 0,
     .response = 0
 };
@@ -665,6 +673,39 @@ void _start(void) {
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("PMM_SELFTEST_OK\\n");
+
+    if (hhdm_request.response == 0 ||
+        vmm_init(hhdm_request.response->offset) != 0) {
+        serial_write("VMM_INIT_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("VMM_READY virtual_base=");
+    serial_hex(vmm_virtual_base());
+    serial_write(" hhdm_offset=");
+    serial_hex(hhdm_request.response->offset);
+    serial_write("\\n");
+
+    uint64_t vmm_test_page = pmm_alloc_page();
+    uint64_t vmm_test_virtual = vmm_virtual_base();
+    if (vmm_test_page == 0 ||
+        !vmm_map_page(vmm_test_virtual, vmm_test_page, VMM_PAGE_WRITABLE)) {
+        serial_write("VMM_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    volatile uint64_t *vmm_test_pointer =
+        (volatile uint64_t *)(uintptr_t)vmm_test_virtual;
+    const uint64_t vmm_test_pattern = 0x504A313431564D4DULL;
+    vmm_test_pointer[0] = vmm_test_pattern;
+    uint64_t vmm_translated = 0;
+    if (vmm_test_pointer[0] != vmm_test_pattern ||
+        !vmm_translate(vmm_test_virtual, &vmm_translated) ||
+        vmm_translated != vmm_test_page ||
+        !vmm_unmap_page(vmm_test_virtual, 0) ||
+        !pmm_free_page(vmm_test_page)) {
+        serial_write("VMM_SELFTEST_FAILED\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("VMM_SELFTEST_OK\\n");
 
     if (fb_console_init()) {
         framebuffer_active = 1;
