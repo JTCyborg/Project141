@@ -16,13 +16,14 @@ Project141 starts from an independent bootstrap environment on a target PC, inve
 
 ## Current status
 
-**Milestone 3 prototype — framebuffer console with polled PS/2 keyboard input.**
+**Milestone 4 prototype — framebuffer console and initial x86-64 exception handling.**
 
 - A freestanding ELF64 kernel is compiled with Clang/LLD.
 - The same kernel image is configured to boot through legacy BIOS and UEFI x64 using the pinned Limine v12.11.3 bridge.
 - The kernel reports bootloader identity, firmware mode and the physical memory map through COM1.
 - The kernel requests a Limine 32-bpp RGB framebuffer and displays a built-in text boot screen when a compatible framebuffer is available.
-- COM1 remains active as a parallel diagnostic channel; the kernel emits `FRAMEBUFFER_CONSOLE_OK` when the screen is initialized.\n- A first interactive console polls the legacy PS/2 keyboard controller (no IRQ/IDT yet), supports letters, digits, Space, Backspace and Enter, and provides `HELP`, `INFO` and `CLEAR`. The prompt has a blinking underscore cursor, timed from the PIT channel 0 counter without requiring timer interrupts.\n- Keyboard input is currently a QEMU-oriented prototype. It still requires a manual visual/input check and is not yet a general hardware keyboard driver. The kernel continues polling after the boot marker instead of halting.
+- COM1 remains active as a parallel diagnostic channel; the kernel emits `FRAMEBUFFER_CONSOLE_OK` when the screen is initialized.\n- The kernel installs an x86-64 IDT for CPU exception vectors 0–31. Fatal exceptions are reported to COM1 with vector, error code, instruction pointer, code segment and flags, then the CPU is halted.
+- Hardware IRQs remain disabled at this stage. The interactive console still polls the legacy PS/2 keyboard controller and uses the PIT channel 0 counter for its blinking underscore cursor. IRQ-driven keyboard and timer support are the next step.\n- Keyboard input is currently a QEMU-oriented prototype. It still requires a manual visual/input check and is not yet a general hardware keyboard driver. The kernel continues polling after the boot marker instead of halting.
 - GitHub Actions builds the hybrid ISO and runs BIOS/UEFI QEMU smoke tests.
 
 The build is not an installer and must not be written to a target HDD/SSD as an installation image. No remote AI service, disk writer, hardware driver set or production bootstrap has been implemented yet. Emulator success is not a claim of physical-PC compatibility.
