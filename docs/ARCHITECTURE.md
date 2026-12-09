@@ -61,7 +61,26 @@ The server owns model execution, planning, source generation, compilation, test 
 
 The OS is developed incrementally. Initial milestones should produce a reproducible x86-64 kernel that can boot in both firmware modes, report basic hardware information and communicate with the remote service through a deliberately small driver/network stack or a documented bootstrap handoff.
 
-## 4. Boot strategy
+## 4. Current kernel implementation status
+
+The current `os/kernel` prototype boots the same freestanding x86-64 ELF through the pinned Limine v12.11.3 bridge on legacy BIOS and UEFI. It reports bootloader and firmware identity and the Limine memory map over COM1, and uses the supplied 32-bpp RGB framebuffer when available. The IDT has handlers for CPU exception vectors 0–31 and legacy PIC IRQ vectors 32–33. The 8259 PIC is remapped; only PIT IRQ0 and PS/2 keyboard IRQ1 are unmasked. PIT channel 0 drives a 100 Hz tick counter, while IRQ1 places scan codes into a bounded ring buffer consumed by the kernel loop. A minimal framebuffer command prompt supports HELP, INFO and CLEAR.
+
+These are bring-up and diagnostic facilities only. The kernel does not yet own physical or virtual memory management, does not schedule tasks, and has no user mode, PCI enumeration, storage, filesystem, network stack, USB HID, APIC/IOAPIC or production installer. The keyboard prompt is not the project's main development target.
+
+## 5. Next kernel milestones
+
+1. **PMM:** validate the Limine memory map, reserve the kernel and boot-time regions, and implement page-aligned physical frame allocation/free with accounting.
+2. **VMM:** define page-table helpers, map/unmap virtual pages, enforce permissions and handle page faults safely.
+3. **Kernel heap:** build `kmalloc`/`kfree` on top of virtual memory and physical frames.
+4. **Platform discovery:** parse ACPI tables, enumerate PCI/PCIe devices, then introduce an appropriate interrupt controller (APIC/IOAPIC) and timer abstraction.
+5. **Execution model:** kernel threads, context switching, scheduler, user mode and system calls.
+6. **I/O foundation:** storage drivers, block layer, VFS and filesystem.
+7. **Network and bootstrap agent:** Ethernet and network stack, authenticated remote protocol and constrained local agent.
+8. **Installer and OS services:** signed artifacts, safe partition preview, device-bound authorization, installation, recovery and health reporting.
+
+The immediate implementation target is PMM; the console will receive only maintenance-level changes while it remains useful for diagnostics.
+
+## 6. Boot strategy
 
 Use two firmware-specific first-stage paths converging on one common loader contract:
 
@@ -70,7 +89,7 @@ Use two firmware-specific first-stage paths converging on one common loader cont
 
 Both paths load the same kernel image format and pass the same versioned boot information structure: memory map, framebuffer (optional), firmware mode, ACPI RSDP, boot device, command line and module descriptors.
 
-## 5. Storage and installation safety
+## 7. Storage and installation safety
 
 The bootstrap must distinguish the boot medium, installation target and any attached data disks. Before writing:
 1. collect stable device identity and capacity;
@@ -82,7 +101,7 @@ The bootstrap must distinguish the boot medium, installation target and any atta
 
 No unattended destructive install is allowed by default. A remote plan cannot itself grant consent. Never infer the target from “first disk”, device order or a drive letter.
 
-## 6. Security boundaries
+## 8. Security boundaries
 
 - TLS for transport; device enrollment uses a per-device identity and short-lived session credentials.
 - Signed manifests and artifacts; verify hashes and signatures before execution or installation.
@@ -93,7 +112,7 @@ No unattended destructive install is allowed by default. A remote plan cannot it
 - Secrets are never placed in source control or diagnostic logs.
 - Recovery mode must remain available if a downloaded OS fails to boot.
 
-## 7. Repository layout
+## 9. Repository layout
 
 - `bootstrap/`: firmware entry points and minimal boot environment.
 - `agent/`: target-side service and constrained operation handlers.
@@ -104,7 +123,7 @@ No unattended destructive install is allowed by default. A remote plan cannot it
 - `tests/`: host tests, emulation, boot tests and hardware validation.
 - `docs/`: architecture, decisions and operational guides.
 
-## 8. Development principles
+## 10. Development principles
 
 1. Make each milestone independently buildable and testable.
 2. Keep the bootstrap smaller and more trusted than the OS it installs.
