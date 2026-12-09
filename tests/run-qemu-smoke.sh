@@ -63,6 +63,16 @@ run_case() {
         return 1
     fi
 
+    if ! grep -q "PMM_READY" "$log"; then
+        echo "$name: physical memory manager initialization marker not found" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "PMM_SELFTEST_OK" "$log"; then
+        echo "$name: physical page allocator self-test failed" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
     if ! grep -q "PIC_IRQ0_IRQ1_READY" "$log"; then
         echo "$name: PIC/PIT initialization marker not found in serial output" >&2
         cat "$log" >&2 || true
