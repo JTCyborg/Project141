@@ -39,14 +39,15 @@ COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
   -mno-red-zone -mcmodel=kernel -mgeneral-regs-only \
   -mno-mmx -mno-sse -mno-sse2 \
-  -I"$ROOT/os/kernel" -I"$ROOT/os/memory")
+  -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform")
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/kernel/kernel.c" -o "$BUILD_DIR/obj/kernel.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/pmm.c" -o "$BUILD_DIR/obj/pmm.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/vmm.c" -o "$BUILD_DIR/obj/vmm.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/heap.c" -o "$BUILD_DIR/obj/heap.o"
+clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/acpi.c" -o "$BUILD_DIR/obj/acpi.o"
 
 ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
-  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" -o "$BUILD_DIR/kernel.elf"
+  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" -o "$BUILD_DIR/kernel.elf"
 
 cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
 cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
