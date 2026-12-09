@@ -37,7 +37,8 @@ fi
 mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" "$BUILD_DIR/iso_root/EFI/BOOT"
 clang --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
-  -mno-red-zone -mcmodel=kernel -mno-mmx -mno-sse -mno-sse2 \
+  -mno-red-zone -mcmodel=kernel -mgeneral-regs-only \
+  -mno-mmx -mno-sse -mno-sse2 \
   -I"$ROOT/os/kernel" -c "$ROOT/os/kernel/kernel.c" -o "$BUILD_DIR/obj/kernel.o"
 
 ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
