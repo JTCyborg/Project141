@@ -168,26 +168,26 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
-    manifest_text = "\\n\\n".join(
-        "===== WORKSPACE FILE: " + entry["path"] + " =====\\n" + entry["content"]
+    manifest_text = "\n\n".join(
+        "===== WORKSPACE FILE: " + entry["path"] + " =====\n" + entry["content"]
         for entry in manifest
     )
-    manifest_index = "\\n".join(
+    manifest_index = "\n".join(
         "- " + entry["path"] + " (" + str(len(entry["content"].encode("utf-8"))) + " bytes)"
         for entry in manifest
     ) or "(EMPTY MANIFEST: no eligible files were found)"
     user_content = (
-        "PROJECT GOAL:\\n" + goal.strip() +
-        "\\n\\nHARDWARE INVENTORY (do not infer unknown target hardware):\\n" +
+        "PROJECT GOAL:\n" + goal.strip() +
+        "\n\nHARDWARE INVENTORY (do not infer unknown target hardware):\n" +
         json.dumps(inventory, ensure_ascii=False) +
-        "\\n\\nWORKSPACE FILE INDEX (" + str(len(manifest)) + " files):\\n" +
+        "\n\nWORKSPACE FILE INDEX (" + str(len(manifest)) + " files):\n" +
         manifest_index +
-        "\\n\\nFULL WORKSPACE FILE CONTENTS FOLLOW. These are the actual files available to you; inspect them directly. Do not claim they are missing or inaccessible.\\n" +
+        "\n\nFULL WORKSPACE FILE CONTENTS FOLLOW. These are the actual files available to you; inspect them directly. Do not claim they are missing or inaccessible.\n" +
         manifest_text
     )
     messages = [
         {"role": "system", "content": ITERATION_PROMPT +
-            "\\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object. " +
+            "\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object. " +
             "The user message contains an explicit file index followed by the complete text of each file. You MUST use those contents. " +
             "For this iteration, inspect README.md and protocol/AGENT-API-v1.md, then make one small, concrete source or documentation improvement toward the native bootstrap agent and autonomous OS development loop. Prefer a new focused design document under bootstrap/ only if the existing files justify it. Return at least one bounded file replacement and include python-tests when appropriate."},
         {"role": "user", "content": user_content},
