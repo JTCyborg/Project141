@@ -316,7 +316,7 @@ static struct framebuffer_console fb;
 static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
-static uint8_t cursor_visible = 1;
+
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
 static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color);
