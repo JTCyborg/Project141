@@ -327,8 +327,12 @@ void _start(void) {
         serial_write("Memory map: response unavailable\n");
     }
 
-    fb_console_init();
-    fb_show_boot_info();
+    if (fb_console_init()) {
+        fb_show_boot_info();
+        serial_write("FRAMEBUFFER_CONSOLE_OK\n");
+    } else {
+        serial_write("FRAMEBUFFER_UNAVAILABLE\n");
+    }
 
     serial_write("PROJECT141_BOOT_OK\n");
     serial_write("Kernel milestone 2 framebuffer console active; system halted safely.\n");
