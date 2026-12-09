@@ -103,6 +103,43 @@ int pmm_free_page(uint64_t physical_address) {
     return 1;
 }
 
+uint64_t pmm_alloc_contiguous_pages(uint64_t count,
+                                    uint64_t max_physical_exclusive) {
+    if (count == 0 || max_physical_exclusive < PMM_PAGE_SIZE) return 0;
+
+    uint64_t limit = max_physical_exclusive / PMM_PAGE_SIZE;
+    if (limit > PMM_PAGE_COUNT) limit = PMM_PAGE_COUNT;
+    if (count > limit) return 0;
+
+    uint64_t start_hint = allocation_hint < limit ? allocation_hint : 0;
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        uint64_t begin = pass == 0 ? start_hint : 0;
+        uint64_t end = pass == 0 ? limit : start_hint;
+        if (end < count || begin > end - count) continue;
+
+        uint64_t page = begin;
+        while (page <= end - count) {
+            uint64_t run = 0;
+            while (run < count &&
+                   page_state_get(page + run) == PAGE_FREE) ++run;
+            if (run == count) {
+                for (uint64_t i = 0; i < count; ++i)
+                    page_state_set(page + i, PAGE_ALLOCATED);
+                free_page_count -= count;
+                allocation_hint = page + count;
+                if (allocation_hint >= PMM_PAGE_COUNT) allocation_hint = 0;
+                return page * PMM_PAGE_SIZE;
+            }
+            page += run + 1;
+        }
+    }
+    return 0;
+}
+
+uint64_t pmm_alloc_page_below(uint64_t max_physical_exclusive) {
+    return pmm_alloc_contiguous_pages(1, max_physical_exclusive);
+}
+
 uint64_t pmm_managed_pages(void) {
     return managed_page_count;
 }
