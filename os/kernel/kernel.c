@@ -128,6 +128,12 @@ static void pit_init_100hz(void) {
     outb(0x40, (uint8_t)(divisor >> 8));
 }
 
+static uint64_t read_cr2(void) {
+    uint64_t value;
+    __asm__ volatile ("mov %%cr2, %0" : "=r"(value));
+    return value;
+}
+
 static uint16_t read_code_segment(void) {
     uint16_t selector;
     __asm__ volatile ("mov %%cs, %0" : "=r"(selector));
@@ -157,6 +163,10 @@ static void exception_report(uint64_t vector, uint64_t error,
     serial_hex(frame->instruction_pointer);
     serial_write(" cs=");
     serial_hex(frame->code_segment);
+    if (vector == 14) {
+        serial_write(" cr2=");
+        serial_hex(read_cr2());
+    }
     serial_write(" rflags=");
     serial_hex(frame->flags);
     serial_write("\nCPU HALTED\n");
@@ -717,8 +727,16 @@ void _start(void) {
     }
     serial_write("VMM_SELFTEST_OK\\n");
 
-    if (hhdm_request.response == 0 || rsdp_request.response == 0 ||
-        acpi_init(rsdp_request.response->address,
+    if (hhdm_request.response == 0 || rsdp_request.response == 0) {
+        serial_write("ACPI_REQUEST_MISSING\\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("ACPI_INIT_START RSDP_PHYS=");
+    serial_hex((uint64_t)(uintptr_t)rsdp_request.response->address);
+    serial_write(" HHDM=");
+    serial_hex(hhdm_request.response->offset);
+    serial_write("\\n");
+    if (acpi_init((uint64_t)(uintptr_t)rsdp_request.response->address,
                   hhdm_request.response->offset) != 0 ||
         !acpi_get_platform_info()->has_madt) {
         serial_write("ACPI_INIT_FAILED\\n");
