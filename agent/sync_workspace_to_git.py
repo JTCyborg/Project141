@@ -23,10 +23,10 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     if check and result.returncode:
         stdout = result.stdout.decode("utf-8", errors="replace").strip()
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
-        details = "\\n".join(part for part in (stdout, stderr) if part)
+        details = "\n".join(part for part in (stdout, stderr) if part)
         if not details:
             details = "(Git returned no diagnostic text; check hooks, signing, and repository configuration.)"
-        raise RuntimeError(f"git {' '.join(args)} failed (exit {result.returncode}):\\n{details}")
+        raise RuntimeError(f"git {' '.join(args)} failed (exit {result.returncode}):\n{details}")
     return result
 
 
@@ -81,7 +81,7 @@ def main() -> int:
 
     # Recover a previous run that copied and staged files but failed at commit.
     staged_raw = git(repo, "diff", "--cached", "--name-only", "-z").stdout
-    staged_paths = [p.decode("utf-8") for p in staged_raw.split(b"\\0") if p]
+    staged_paths = [p.decode("utf-8") for p in staged_raw.split(b"\0") if p]
     if staged_paths:
         recovered: list[str] = []
         for rel in staged_paths:
@@ -98,13 +98,13 @@ def main() -> int:
         print("Found files staged by the previous interrupted synchronization:")
         for rel in recovered:
             print("  " + rel)
-        answer = input("\\nRetry commit and push these staged AI files? [y/N]: ").strip().lower()
+        answer = input("\nRetry commit and push these staged AI files? [y/N]: ").strip().lower()
         if answer not in ("y", "yes"):
             print("Cancelled. Staged files and workspace were preserved.")
             return 0
         git(repo, "commit", "-m", "Import Project141 AI worker changes")
         git(repo, "push", "origin", BRANCH)
-        print("\\nSuccessfully pushed recovered AI worker changes to GitHub.")
+        print("\nSuccessfully pushed recovered AI worker changes to GitHub.")
         print(git(repo, "log", "-1", "--oneline").stdout.decode().strip())
         return 0
 
