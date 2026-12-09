@@ -1,52 +1,46 @@
-# Project141 gateway connected to the existing Ollama host
+# Project141 AI gateway and local model
 
-The local model server is already running on the separate Linux machine named
-\`ai-server\`, using Ollama on port \`11434\`. Project141's gateway runs on the
-machine containing the Project141 checkout (Windows/WSL2) and connects to
-Ollama over the LAN. No model installation or download is required.
+The model server already runs on the separate Linux computer. The Project141
+gateway runs on the Windows development PC and forwards requests to its
+OpenAI-compatible Ollama API.
 
-## Start the Project141 gateway on the Project141 development PC
+## Start the gateway
 
 From the repository root in PowerShell:
 
-    py -3 ai-server\server.py
+    $env:PROJECT141_MODEL_ENDPOINT = "http://192.168.1.133:11434/v1/chat/completions"
+    $env:PROJECT141_MODEL_NAME = "qwen3.5:4b"
+    py -3 .\ai-server\server.py
 
-The defaults are configured for:
-- Existing Ollama API: \`http://ai-server:11434/v1/chat/completions\`
-- Existing model: \`qwen3.5:4b\`
-- Project141 gateway: \`0.0.0.0:8787\`
+The gateway listens on `0.0.0.0:8787`. Keep this PowerShell window open.
+The model server does not need to be restarted.
 
-If the Project141 gateway is run inside WSL2 and the hostname \`ai-server\`
-does not resolve there, set \`PROJECT141_MODEL_ENDPOINT\` to the server's LAN
-IP address before starting it. Other settings can be overridden with
-\`PROJECT141_BIND\`, \`PROJECT141_PORT\`, \`PROJECT141_MODEL_NAME\`, and
-\`PROJECT141_MODEL_API_KEY\`.
+## Run the connectivity check
 
-Check the gateway from PowerShell:
+In a second PowerShell window:
 
-    Invoke-RestMethod http://127.0.0.1:8787/v1/health
+    py -3 .\agent\client.py --server http://127.0.0.1:8787 --goal "Plan Project141 bootstrap-agent development"
 
-The response should identify model \`qwen3.5:4b\` and the Ollama endpoint.
-This checks gateway liveness, not model inference.
+This checks the session, model request and response path. It returns a
+proposal only; it does not edit source files.
 
-## Send a real task to the existing model
+## Run the autonomous development worker
 
-In a second PowerShell window, from the repository root:
+Still from the repository root, use a new workspace path:
 
-    py -3 agent\client.py --server http://127.0.0.1:8787 --goal "Create a concrete, testable implementation plan for the Project141 autonomous OS development loop. Prioritize a server-side source workspace, model-generated patches, isolated builds, QEMU tests, and feedback of failures to the model. Do not propose physical disk writes."
+    py -3 .\agent\worker.py --source C:\Temp\trdos\141 --workspace C:\Temp\trdos\141-agent-work --iterations 3
 
-The request travels from the reference agent to the Project141 gateway, then
-over the LAN to the already-running Ollama model. A successful response contains
-a validated JSON plan with \`execution_status=proposal_only\`.
+The worker copies the source checkout into that isolated directory, asks the
+model for bounded file replacements, applies permitted text files, and runs
+only named jobs: Python unit tests and the WSL2 `make` build. Results are
+reported to the model on the next iteration. The source checkout is not
+modified. The workspace must not already exist.
 
-If the gateway is on another machine, use that machine's LAN address instead of
-127.0.0.1 in the client command.
+The worker does not execute arbitrary model commands and does not access or
+write physical disks. Review the isolated workspace before manually merging
+any changes. The report endpoint currently acknowledges reports in memory;
+durable audit storage is not implemented.
 
-## Current limitations
-
-This is still the initial planning protocol, not the completed autonomous
-developer. The reference client is host-side Python and is not embedded in the
-freestanding bootstrap. The gateway currently returns plans but does not yet
-create a source workspace, apply model-generated patches, run builds/tests or
-publish artifacts. Those are the next implementation steps. Do not expose this
-development HTTP service to an untrusted network.
+Do not expose this development HTTP gateway to an untrusted network. Production
+bootstrap-agent communication will require TLS, device identity, signed
+artifacts and a hardened authorization policy.
