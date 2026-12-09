@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Safely import AI-worker changes from the newest isolated workspace and push them."""
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path, PurePosixPath
+
+BRANCH = "feature/bootstrap-architecture"
+ROOTS = ("README.md", "docs/", "protocol/", "bootstrap/", "os/", "tests/")
+EXTS = {".md", ".c", ".h", ".S", ".sh", ".py", ".yml", ".yaml", ".json", ".ld", ".conf", ".txt"}
+MAX_FILE = 1024 * 1024
+MAX_TOTAL = 10 * 1024 * 1024
+
+
+def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    if check and result.returncode:
+        message = result.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"git {' '.join(args)} failed: {message}")
+    return result
+
+
+def allowed(rel: str) -> bool:
+    p = PurePosixPath(rel)
+    return (
+        p.as_posix() == rel
+        and not p.is_absolute()
+        and ".." not in p.parts
+        and "\\" not in rel
+        and any(rel == root or rel.startswith(root) for root in ROOTS)
+        and p.suffix in EXTS
+        and not rel.startswith(("agent/", "ai-server/"))
+    )
+
+
+def newest_workspace(repo: Path) -> Path:
+    prefix = repo.name + "-agent-work-"
+    candidates = [
+        p for p in repo.parent.iterdir()
+        if p.is_dir() and p.name.startswith(prefix)
+    ]
+    if not candidates:
+        raise RuntimeError(f"No AI worker workspace found beside {repo}: {prefix}*")
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Import and push Project141 AI worker changes")
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--workspace", type=Path, help="Optional explicit worker workspace")
+    args = parser.parse_args()
+
+    repo = args.repo.resolve()
+    if not (repo / ".git").exists() and git(repo, "rev-parse", "--is-inside-work-tree", check=False).returncode:
+        raise RuntimeError(f"Not a Git repository: {repo}")
+
+    branch = git(repo, "branch", "--show-current").stdout.decode().strip()
+    if branch != BRANCH:
+        raise RuntimeError(f"Wrong branch '{branch}'. Expected '{BRANCH}'. Nothing was changed.")
+
+    # Never accidentally include unrelated staged work in the AI commit.
+    if git(repo, "diff", "--cached", "--quiet", check=False).returncode:
+        raise RuntimeError("The Git index already contains staged changes. Commit or unstage them first.")
+
+    workspace = (args.workspace or newest_workspace(repo)).resolve()
+    expected_prefix = repo.name + "-agent-work-"
+    if not workspace.is_dir() or not workspace.name.startswith(expected_prefix):
+        raise RuntimeError(f"Workspace must be a Project141 worker folder named {expected_prefix}*: {workspace}")
+    if workspace == repo or repo in workspace.parents:
+        raise RuntimeError("The worker workspace must remain outside the repository.")
+
+    print(f"Repository: {repo}")
+    print(f"Branch:     {branch}")
+    print(f"Workspace:  {workspace}")
+    print("Scanning for new or modified text files...")
+
+    changes: list[tuple[str, Path, bool]] = []
+    total = 0
+    for source in workspace.rglob("*"):
+        if not source.is_file() or source.is_symlink():
+            continue
+        rel = source.relative_to(workspace).as_posix()
+        if not allowed(rel):
+            continue
+        size = source.stat().st_size
+        if size > MAX_FILE:
+            raise RuntimeError(f"Refusing oversized file ({size} bytes): {rel}")
+        try:
+            data = source.read_bytes()
+            data.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+        head = git(repo, "show", f"HEAD:{rel}", check=False)
+        tracked_at_head = head.returncode == 0
+        if tracked_at_head and data == head.stdout:
+            continue
+
+        target = repo / Path(*PurePosixPath(rel).parts)
+        if tracked_at_head:
+            # Protect any edits made locally since the worker workspace was created.
+            if not target.is_file() or git(repo, "diff", "--quiet", "HEAD", "--", rel, check=False).returncode:
+                raise RuntimeError(f"Local repository file has its own changes; refusing to overwrite: {rel}")
+        elif target.exists():
+            raise RuntimeError(f"Untracked file already exists in repository; refusing to overwrite: {rel}")
+
+        total += size
+        if total > MAX_TOTAL:
+            raise RuntimeError(f"Changes exceed the {MAX_TOTAL} byte safety limit.")
+        changes.append((rel, source, tracked_at_head))
+
+    if not changes:
+        print("No new or modified eligible files found. Nothing to commit.")
+        return 0
+
+    print("\nFiles to import:")
+    for rel, _, tracked in changes:
+        print(f"  {'UPDATE' if tracked else 'NEW   '} {rel}")
+    print(f"Total: {len(changes)} file(s), {total} bytes")
+    answer = input("\nCopy these files into the repository, commit, and push to GitHub? [y/N]: ").strip().lower()
+    if answer not in ("y", "yes"):
+        print("Cancelled. Repository and workspace were left unchanged.")
+        return 0
+
+    copied: list[str] = []
+    for rel, source, _ in changes:
+        target = repo / Path(*PurePosixPath(rel).parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        copied.append(rel)
+
+    git(repo, "add", "--", *copied)
+    message = "Import Project141 AI worker changes"
+    git(repo, "commit", "-m", message)
+    git(repo, "push", "origin", BRANCH)
+
+    print("\nSuccessfully pushed AI worker changes to GitHub.")
+    print("Commit:")
+    print(git(repo, "log", "-1", "--oneline").stdout.decode().strip())
+    print("Files:")
+    for rel in copied:
+        print("  " + rel)
+    print("The worker workspace was preserved.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(f"Project141 reverse sync error: {exc}", file=sys.stderr)
+        raise SystemExit(1)
