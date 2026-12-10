@@ -39,6 +39,11 @@ jobs:
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
+      - name: Install and import vendored Mini-SWE-Agent
+        run: |
+          python3 -m pip install -r agent/requirements-miniswe.txt
+          PYTHONPATH=agent/vendor python3 -c "from minisweagent.agents.default import DefaultAgent; from minisweagent.environments.local import LocalEnvironment; from minisweagent.models.litellm_model import LitellmModel; print('Mini-SWE-Agent runtime imports OK')"
+
       - name: Validate Python agent sources
         run: python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py agent/minisweagent_runner.py build/create_workspace.py tests/test_agent_api.py
           python3 -m compileall -q agent/vendor/minisweagent
