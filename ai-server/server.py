@@ -34,6 +34,11 @@ IMPORTANT VERIFIED REPOSITORY STATE:
 
 Plan the next concrete engineering increment toward the actual mission. Prioritize extending the existing native bounded workflow without undoing verified components: trustworthy source inspection, evidence-based task planning, safe bounded source proposals, stronger validation, explicit allow-listed build/test integration, and a resumable audit trail. Keep native kernel work separate from the host gateway and external Limine bootloader.
 
+CURRENT PRIORITY ORDER (preserve this order in the first two plan steps):
+1. An inspect step focused specifically on the native networking boundary: inspect os/net/tcp.h, os/net/tcp.c, os/platform/virtio_net.h, and os/platform/pci.h as supplied in the RAM workspace. Identify public APIs, packet limits, validation, queue/DMA assumptions, and known TCP limitations. Do not invent missing files or behavior.
+2. A design step for a resumable, append-only native agent audit trail that records selected task identity, verified source findings, accepted RAM-only proposals, and bounded job outcomes. It must not write to physical disks; identify the required RAM representation and recovery limitations.
+Do not spend the first step repeating the already completed general plan-queue/workspace inspection.
+
 Ground every proposal in the supplied goal and inventory. The planner may not receive the complete repository contents; do not invent filenames, scripts, APIs, configuration schemas, hardware facts, or test results. If a detail is not supplied, mark it unknown and request it as a required input rather than guessing.
 
 Return exactly one JSON object with keys summary (string) and steps (array). Each step has id, kind (one of inspect, design, write_source_proposal, build, test, review), description (string), inputs (object). Propose work only. Never request unrestricted shell execution, arbitrary commands, credentials, network scanning, physical disk writes, partitioning, formatting or installation. Never claim an operation was executed. Maximum 12 steps. Prefer small, verifiable steps that match the existing native architecture. Do not propose a Python interpreter in Limine or a Python-based replacement for the native agent."""
