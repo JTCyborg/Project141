@@ -20,6 +20,34 @@ static const struct p141_ai_provider_definition providers[P141_AI_PROVIDER_COUNT
       "/v1/models", "/v1/messages" }
 };
 
+void p141_ai_connection_init(struct p141_ai_connection *connection,
+                             enum p141_ai_provider_id provider) {
+    const struct p141_ai_provider_definition *definition =
+        p141_ai_provider_get(provider);
+    if (!connection || !definition) return;
+    uint8_t *bytes = (uint8_t *)connection;
+    for (uint32_t i = 0u; i < sizeof(*connection); ++i) bytes[i] = 0u;
+    connection->provider = provider;
+    uint32_t i = 0u;
+    while (definition->default_host[i] != '\0' &&
+           i + 1u < sizeof(connection->host)) {
+        connection->host[i] = definition->default_host[i];
+        ++i;
+    }
+    connection->host[i] = '\0';
+    connection->port = definition->default_port;
+    connection->timeout_ms = 30000u;
+    connection->context_tokens = 8192u;
+    connection->use_tls = definition->tls_required;
+    connection->enabled = 1u;
+    /* Model discovery is provider-specific; "auto" is not sent as a model ID. */
+    connection->model[0] = 'a';
+    connection->model[1] = 'u';
+    connection->model[2] = 't';
+    connection->model[3] = 'o';
+    connection->model[4] = '\0';
+}
+
 static uint32_t bounded_length(const char *text, uint32_t capacity) {
     uint32_t length = 0u;
     if (!text) return capacity;
