@@ -1060,8 +1060,20 @@ static void network_poll(void) {
                     serial_write("AI_GATEWAY_TCP_RESET_RX\n");
                     ai_tcp_connected = 0;
                     ai_tcp_syn_sent = 0;
-                } else if (ai_tcp_connected &&
-                           sequence == ai_tcp_remote_sequence) {
+                } else if (ai_tcp_connected) {
+                    if (sequence != ai_tcp_remote_sequence) {
+                        if (tcp_payload_length != 0 ||
+                            (flags & NETWORK_TCP_FIN) != 0) {
+                            serial_write(sequence < ai_tcp_remote_sequence ?
+                                "AI_GATEWAY_TCP_DUPLICATE_SEGMENT\\n" :
+                                "AI_GATEWAY_TCP_OUT_OF_ORDER_SEGMENT\\n");
+                            (void)network_tcp_send(
+                                gateway_mac, network_config.address,
+                                network_config.gateway, ai_tcp_local_port, 8787,
+                                ai_tcp_local_sequence, ai_tcp_remote_sequence,
+                                NETWORK_TCP_ACK, 16384, 0, 0, 0x0147);
+                        }
+                    } else {
                     if (tcp_payload_length != 0) {
                         uint16_t room = (uint16_t)(sizeof(ai_http_response) -
                                                    ai_http_response_length);
@@ -1073,6 +1085,20 @@ static void network_poll(void) {
                         ai_http_response_length =
                             (uint16_t)(ai_http_response_length + copy);
                         ai_tcp_remote_sequence += tcp_payload_length;
+                        if (ai_tcp_stage == 2 &&
+                            network_text_contains(ai_http_response,
+                                ai_http_response_length, "HTTP/1.1 ")) {
+                            uint16_t p = 0;
+                            while (p + 9u < ai_http_response_length &&
+                                   !(ai_http_response[p] == '\\r' &&
+                                     ai_http_response[p + 1u] == '\\n')) ++p;
+                            if (p + 9u < ai_http_response_length) {
+                                serial_write("AI_GATEWAY_HTTP_STATUS ");
+                                for (uint16_t j = 9; j < p; ++j)
+                                    serial_putc(ai_http_response[j]);
+                                serial_write("\\n");
+                            }
+                        }
                         if (ai_tcp_stage == 0 && !ai_http_health_reported &&
                             network_text_contains(ai_http_response,
                                                   ai_http_response_length,
@@ -1135,6 +1161,7 @@ static void network_poll(void) {
                         for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
                             ai_http_response[i] = 0;
                         network_ai_tcp_connect();
+                    }
                     }
                 }
             }
