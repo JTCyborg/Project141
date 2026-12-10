@@ -114,6 +114,13 @@ int agent_plan_retry(uint32_t index) {
     return 1;
 }
 
+int agent_plan_block(uint32_t index) {
+    if (index >= plan_count || plan[index].state != AGENT_STEP_CLAIMED)
+        return 0;
+    plan[index].state = AGENT_STEP_BLOCKED;
+    return 1;
+}
+
 uint32_t agent_plan_count(void) {
     return plan_count;
 }
