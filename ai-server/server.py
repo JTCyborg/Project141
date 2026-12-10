@@ -333,13 +333,13 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
             "The complete file is included below."
         )
         user = (
-            "PROJECT TASK:\\n" + goal.strip() +
-            "\\n\\nHARDWARE INVENTORY (unknown values must remain unknown):\\n" +
+            "PROJECT TASK:\n" + goal.strip() +
+            "\n\nHARDWARE INVENTORY (unknown values must remain unknown):\n" +
             json.dumps(inventory, ensure_ascii=False) +
-            "\\n\\nFILE " + str(index) + " OF " + str(len(manifest)) +
-            "\\nPATH: " + path +
-            "\\nSIZE: " + str(len(content.encode("utf-8"))) + " bytes" +
-            "\\n\\nBEGIN FILE CONTENT\\n" + content + "\\nEND FILE CONTENT"
+            "\n\nFILE " + str(index) + " OF " + str(len(manifest)) +
+            "\nPATH: " + path +
+            "\nSIZE: " + str(len(content.encode("utf-8"))) + " bytes" +
+            "\n\nBEGIN FILE CONTENT\n" + content + "\nEND FILE CONTENT"
         )
         payload = {
             "model": MODEL_NAME,
@@ -389,7 +389,7 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         "Per-file source inspection completed: " + str(successful) + "/" +
         str(len(manifest)) + " model analyses succeeded; " +
         str(len(manifest)) + " files, " + str(total_bytes) +
-        " source bytes were supplied.\\n" + "\\n".join(findings)
+        " source bytes were supplied.\n" + "\n".join(findings)
     )
     return {"summary": summary[:4000], "files": [], "jobs": []}
 
