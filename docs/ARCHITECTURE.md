@@ -2,151 +2,119 @@
 
 ## 1. Goal
 
-Project141 boots on a blank x86-64 PC, starts an agent that is part of the
-bootstrap environment, connects to a local-network AI server hosting a model,
-and autonomously develops a complete operating system. The agent/model loop
-writes source, builds and tests it, repairs failures, produces verified
-artifacts and eventually installs the OS on a user-selected disk.
+Project141 boots independently and runs its own native agent. The agent uses
+an external AI model for inference, but retains control of task orchestration,
+source workspace, patch validation, build/test execution, audit and recovery.
+The model server is not the operating system's agent and does not execute
+Project141 work on the target's behalf.
 
-The target does not host a large model. The AI server is a separate machine.
-The target initiates outbound connections.
+## 2. Runtime architecture
 
-## 2. System architecture
-
-    BLANK TARGET PC
+    TARGET PC / QEMU
       BIOS / UEFI
           |
           v
-      Project141 bootstrap / loader
+      Project141 boot environment
           |
-          +-- hardware inventory
-          +-- framebuffer / diagnostics / recovery
-          +-- network transport
-          +-- built-in target agent
-                    |
-                    | authenticated protocol, jobs, patches, logs, artifacts
-                    v
-      LOCAL AI SERVER
+          +-- kernel, memory and device drivers
+          +-- hardware and disk inventory
+          +-- framebuffer / keyboard / serial console
+          +-- native network stack
+          +-- native agent
+          |     +-- task queue and state journal
+          |     +-- source workspace
+          |     +-- patch validation and audit
+          |     +-- allow-listed build/test executor
+          |     +-- retry and recovery
           |
-          +-- API gateway and session manager
-          +-- local model adapter
-          +-- planner and code-generation loop
-          +-- source workspace and version control
-          +-- isolated build workers
-          +-- QEMU test coordinator
-          +-- signed artifact registry
-          +-- policy and audit service
-                    |
-                    v
-      PROJECT141 OS SOURCE -> BUILD -> TEST -> SIGNED IMAGE
-                    |
-                    v
-      TARGET AGENT stages verified image
-                    |
-             user approval for exact disk
-                    |
-                    v
-              INSTALLED OS
+          | direct HTTP inference request
+          v
+      MODEL SERVER (currently Ollama)
+          |
+          +-- model inference only
+          |
+          v
+      response -> native agent -> workspace / build / tests
+
+The target uses normal QEMU networking when running in the emulator. No
+application-level Windows gateway, host-side agent or Python proxy is needed
+for the runtime connection.
 
 ## 3. Responsibilities
 
-### Project141 bootstrap and loader
+### Project141 runtime
 
-The bootstrap is independent of the OS being created. It must boot via legacy
-BIOS and UEFI, identify firmware and hardware, provide memory and device
-services, initialize a network interface, and start the built-in agent. It
-remains available as a recovery environment even when the new OS does not boot.
+Project141 owns the agent lifecycle and all changes to its workspace. It
+validates model responses as untrusted data, checks proposed changes against
+policy, records decisions in its audit journal and executes only supported,
+allow-listed operations. It preserves state across network failures and must
+not perform destructive disk operations without explicit authorization.
 
-The current Limine-based image is a temporary development bridge, not the
-final Project141-owned loader. Replacing it is a defined milestone, not a
-reason to block initial agent/server integration.
+### Model server
 
-### Target agent
+The model server accepts inference requests and returns generated content.
+It does not own Project141's workspace, build workers, task queue, audit
+journal, disk inventory or installation decisions.
 
-The agent is the control plane on the target. It sends hardware inventory,
-authenticates and maintains a resumable server session, receives typed jobs and
-source/artifact references, validates schemas/hashes/signatures, runs only
-allow-listed operations, collects build/test output and reports results.
+The current network prototype uses Ollama's HTTP API directly. The initial
+implementation discovers available models through `GET /api/tags`. The next
+protocol step is a non-streaming `POST /api/chat` request for the selected
+model, followed by validated handoff of `message.content` to the native agent.
 
-It is not a general-purpose remote shell. Model output cannot directly authorize
-an operation. The first Python client is a host-side protocol reference only;
-the native agent must run inside the bootstrap.
+### Development/reference tools
 
-### Local AI server
+The Python implementation in `ai-server/` and `agent/` is retained for
+reference and host-side tests. It is not part of the target runtime path and
+must not become a substitute for the native agent.
 
-The server hosts the model adapter and all heavy orchestration. It maintains
-sessions, prompts the model with the goal and hardware inventory, manages a
-source workspace, applies reviewed source changes, builds in isolation, runs
-tests, returns diagnostics to the model and publishes signed artifacts.
+## 4. Implemented status
 
-The model is a planner/code generator, not a trusted executor. Every generated
-patch, build and artifact passes validation gates. Model output cannot directly
-select or erase a physical disk.
+- Limine-based x86-64 BIOS/UEFI development boot.
+- Framebuffer console, keyboard input and COM1 diagnostics.
+- PCI discovery and VirtIO network initialization.
+- DHCP, ARP, IPv4 and TCP path used by the Ollama connection.
+- Direct HTTP request to Ollama `/api/tags`.
+- JSON parsing and display/logging of discovered model names.
+- RAM-only `MODEL N` selection.
+- Native workspace, task queue and audit/journal building blocks.
 
-### Operating system under development
+The QEMU serial log confirms that the kernel can reach Ollama and retrieve its
+model catalog. Model inference through `/api/chat`, persistent endpoint/model
+configuration, and the complete autonomous build/test loop are not yet
+implemented or verified.
 
-The OS is the product being created by the agent/model loop. Kernel subsystems
-are developed when required by the next end-to-end OS capability, not as an
-open-ended sequence of isolated self-tests.
+## 5. Next milestones
 
-## 4. First implemented vertical slice
+1. Implement and test the Ollama `/api/chat` request and response parser.
+2. Connect the response to the native task planner and workspace.
+3. Implement safe native patch application and allow-listed build/test jobs.
+4. Persist server address, port and selected model in Project141 configuration.
+5. Add reconnect, checkpoint and recovery behavior.
+6. Replace temporary Limine integration with the maintained Project141
+   bootstrap/loader.
+7. Validate on physical hardware only after QEMU tests are stable.
 
-Protocol v1 currently provides temporary device sessions with random expiring
-credentials, hardware-inventory submission, authenticated planning requests to
-an OpenAI-compatible model endpoint, bounded JSON plan validation and
-proposal-only responses, and bounded agent result acknowledgements.
+## 6. Security and data safety
 
-The gateway and Python reference agent can be exercised on ordinary hosts.
-The protocol does not yet execute code or persist sessions. Native bootstrap
-networking, model-driven source editing, isolated builds, artifact signing and
-installation remain future implementation work.
-
-## 5. Development roadmap
-
-1. Agent/server connectivity: finish protocol v1, model adapter and automated
-   tests. Make the model connection demonstrably work.
-2. Native bootstrap agent: port the protocol client to the boot environment;
-   establish target-side network and session reconnect.
-3. Autonomous OS development loop: source workspace, patch exchange,
-   compiler/build worker, QEMU tests, logs, failure feedback and checkpoints.
-4. Project-owned loader/runtime: BIOS and UEFI entry paths, shared boot-info
-   ABI, memory/runtime services, network drivers and agent startup.
-5. Artifact security and recovery: signed manifests, digest verification,
-   resumable transfers, rollback and recovery.
-6. OS creation: kernel, drivers, storage, filesystem, process model, userland,
-   networking and services as a tested operating system.
-7. Installation: disk inventory, preview, device-bound approval, write,
-   verify, reboot and health report.
-
-## 6. Security model
-
-- Production transport uses HTTPS with certificate validation.
-- Device enrollment and short-lived session credentials identify a target.
-- Model output is untrusted and must pass schema, policy, build and test gates.
-- Agent operations are typed and allow-listed; no arbitrary shell operation.
-- Artifacts are content-addressed and cryptographically signed.
-- Secrets are not embedded in source or diagnostics.
+- Model responses are untrusted; validate schemas and proposed changes.
+- No arbitrary remote shell or remote control of the target.
+- The target agent, not the model server, authorizes local operations.
 - Disk selection is never inferred from enumeration order.
-- A destructive operation requires explicit user approval bound to the exact
-  device fingerprint, plan digest, expiry and one-time nonce.
-- The target rechecks device identity immediately before writing.
-- The bootstrap and recovery path remain independent of the OS being installed.
+- Never format or overwrite a disk during discovery or routine testing.
+- Destructive writes require explicit user approval bound to the exact device
+  identity and operation.
+- Preserve journals, workspace and recovery state across network loss.
+- Emulator tests do not establish physical-PC compatibility.
 
-## 7. Existing kernel prototype
+## 7. Repository map
 
-The existing freestanding ELF kernel, framebuffer console, interrupt handling,
-PMM, VMM, heap and ACPI/MADT parser remain useful bring-up code. They are not
-the autonomous agent and do not yet provide network, storage or a native agent
-runtime. Their development is subordinate to the end-to-end bootstrap/agent
-goal; no further kernel-only milestone should displace agent connectivity.
-
-## 8. Repository map
-
-- bootstrap/: boot image, loader and independent runtime.
-- agent/: target-side agent and protocol client.
-- ai-server/: model gateway, planner, source/build orchestration and registry.
-- protocol/: versioned wire schemas and message contracts.
-- os/: operating system being developed.
-- build/: reproducible build definitions.
-- tests/: API, host, emulator and hardware tests.
-- docs/: architecture, boot flow and decisions.
+- `bootstrap/`: boot image and loader configuration.
+- `os/kernel/`: freestanding kernel and native network integration.
+- `os/agent/`: native agent, workspace and audit components.
+- `os/net/`: network protocol components.
+- `os/platform/`: hardware and device drivers.
+- `os/storage/`: journals and storage interfaces.
+- `ai-server/`, `agent/`: earlier Python reference implementation and tests.
+- `protocol/`: protocol notes and schemas.
+- `tests/`: host and emulator tests.
+- `docs/`: architecture and boot documentation.
