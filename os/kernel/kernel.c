@@ -1898,6 +1898,7 @@ static void network_poll(void) {
                             serial_write("\nAI_PLAN_STEP_COUNT ");
                             serial_u32(ai_plan_step_count);
                             serial_write("\n");
+                            serial_write("[BOOT] PHASE 5/5 DONE: GATEWAY SESSION AND AGENT PLAN\n");
                             serial_write("\n========== AGENT EXECUTION PLAN ==========\n");
                             serial_agent_progress("PLAN_LOADED");
                             for (uint32_t step_i = 0;
@@ -2525,6 +2526,7 @@ void _start(void) {
     serial_hex(sizeof(struct audit_record));
     serial_write("\n");
 
+    serial_write("\n[BOOT] PHASE 1/5 START: MEMORY, PAGING AND HEAP\n");
     if (pmm_init(memmap_request.response) != 0) {
         serial_write("PMM_INIT_FAILED\n");
         for (;;) __asm__ volatile ("cli; hlt");
@@ -2589,6 +2591,7 @@ void _start(void) {
         serial_write("ACPI_REQUEST_MISSING\n");
         for (;;) __asm__ volatile ("cli; hlt");
     }
+    serial_write("\n[BOOT] PHASE 2/5 START: ACPI AND INTERRUPT TOPOLOGY\n");
     serial_write("ACPI_INIT_START RSDP_PHYS=");
     serial_hex((uint64_t)(uintptr_t)rsdp_request.response->address);
     serial_write(" HHDM=");
@@ -2613,7 +2616,9 @@ void _start(void) {
     serial_hex(acpi_info->has_legacy_pic);
     serial_write("\n");
     serial_write("ACPI_MADT_READY\n");
+    serial_write("[BOOT] PHASE 2/5 DONE: ACPI AND INTERRUPT TOPOLOGY\n");
 
+    serial_write("\n[BOOT] PHASE 3/5 START: PCI DEVICE DISCOVERY\n");
     if (pci_init() != 0) {
         serial_write("PCI_INIT_FAILED\n");
         for (;;) __asm__ volatile ("cli; hlt");
@@ -2632,6 +2637,8 @@ void _start(void) {
     serial_write(" ahci=");
     serial_hex(pci_info->ahci_controller_count);
     serial_write("\n");
+    serial_write("[BOOT] PHASE 3/5 DONE: PCI DEVICE DISCOVERY\n");
+    serial_write("[BOOT] PHASE 4/5 START: STORAGE DEVICE DISCOVERY\n");
     if (pci_info->has_virtio_block) {
         const struct pci_device_info *block = &pci_info->first_virtio_block;
         serial_write("VIRTIO_BLOCK_FOUND BDF=");
@@ -2662,6 +2669,8 @@ void _start(void) {
     } else {
         serial_write("AHCI_CONTROLLER_NOT_FOUND\n");
     }
+    serial_write("[BOOT] PHASE 4/5 DONE: STORAGE DEVICE DISCOVERY\n");
+    serial_write("[BOOT] PHASE 5/5 START: NETWORK, GATEWAY AND AGENT\n");
     if (pci_info->has_virtio_network) {
         const struct pci_device_info *net = &pci_info->first_virtio_network;
         serial_write("VIRTIO_NET_FOUND BDF=");
@@ -2923,6 +2932,7 @@ void _start(void) {
         for (;;) __asm__ volatile ("cli; hlt");
     }
     serial_write("HEAP_SELFTEST_OK\n");
+    serial_write("[BOOT] PHASE 1/5 DONE: MEMORY, PAGING AND HEAP\n");
 
     if (fb_console_init()) {
         framebuffer_active = 1;
