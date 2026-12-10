@@ -1207,7 +1207,14 @@ static void network_poll(void) {
                             serial_write(" complete=");
                             serial_hex(network_http_response_complete(
                                 ai_http_response, ai_http_response_length));
-                            serial_write("\n");
+                            serial_write("\nAI_GATEWAY_HTTP_RESPONSE_BEGIN\n");
+                            for (uint32_t dump_i = 0;
+                                 dump_i < ai_http_response_length; ++dump_i) {
+                                uint8_t ch = (uint8_t)ai_http_response[dump_i];
+                                serial_putc((ch >= 32u && ch <= 126u) ?
+                                            (char)ch : '.');
+                            }
+                            serial_write("\nAI_GATEWAY_HTTP_RESPONSE_END\n");
                         }
                     }
                     if (tcp_payload_length != 0 ||
