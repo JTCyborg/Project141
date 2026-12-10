@@ -176,6 +176,12 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(response["execution_status"], "bounded_change_set")
         self.assertEqual(response["iteration"]["jobs"], ["python-tests"])
 
+    def test_planner_prioritizes_network_inspection_then_audit_trail(self):
+        network = server.SYSTEM_PROMPT.index("native networking boundary")
+        audit = server.SYSTEM_PROMPT.index("resumable, append-only native agent audit trail")
+        self.assertLess(network, audit)
+        self.assertIn("Do not spend the first step repeating", server.SYSTEM_PROMPT)
+
     def test_iteration_prompt_is_task_driven_and_allows_inspection_only(self):
         self.assertIn("Treat the task as the sole scope", server.ITERATION_PROMPT)
         self.assertIn("For inspect, design, and review tasks", server.ITERATION_PROMPT)
