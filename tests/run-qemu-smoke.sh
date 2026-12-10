@@ -50,7 +50,7 @@ run_case() {
     timeout --kill-after=2s 8s qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
         -display none -vga std -serial "file:$log" -monitor none -no-reboot -no-shutdown \
         -drive "if=none,id=storage_test,format=raw,file=$STORAGE_TEST_DISK" \
-        -device virtio-blk-pci,drive=storage_test "$@"
+        -device virtio-blk-pci,disable-modern=on,drive=storage_test "$@"
     local status=$?
     set -e
     if [[ $status -ne 0 && $status -ne 124 && $status -ne 137 ]]; then
@@ -69,8 +69,13 @@ run_case() {
         return 1
     fi
 
-    if ! grep -q "VIRTIO_BLOCK_FOUND" "$log"; then
-        echo "$name: VirtIO block PCI device was not detected" >&2
+    if ! grep -q "VIRTIO_BLOCK_READY" "$log"; then
+        echo "$name: VirtIO block driver did not initialize" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "VIRTIO_BLOCK_LBA0_READ_OK" "$log"; then
+        echo "$name: VirtIO block LBA 0 read test failed" >&2
         cat "$log" >&2 || true
         return 1
     fi
