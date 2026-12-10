@@ -868,6 +868,7 @@ static void console_execute(void) {
             ollama_selected_model = index - 1u;
             console_message(ollama_models[ollama_selected_model]);
             serial_write("OLLAMA_MODEL_SELECTED name=");
+            serial_write(ollama_models[ollama_selected_model]);
             serial_write("\n");
             ai_tcp_stage = 6;
             ai_tcp_connected = 0;
@@ -2125,12 +2126,14 @@ static void network_poll(void) {
                         ai_tcp_local_sequence += 1u + request_length;
                         ai_tcp_connected = 1;
                         fb_progress(1, "OLLAMA: TCP CONNECTED", rgb(95, 210, 160));
-                        serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
+                        serial_write("OLLAMA_TCP_CONNECTED port=11434\n");
                         if (ai_tcp_stage == 0)
                             serial_write("OLLAMA_HTTP_MODEL_CATALOG_REQUEST_TX\n");
-                        else if (ai_tcp_stage == 6)
+                        else if (ai_tcp_stage == 6) {
                             serial_write("OLLAMA_HTTP_CHAT_REQUEST_TX bytes=");
-                        else if (ai_tcp_stage == 1)
+                            serial_hex(request_length);
+                            serial_write("\n");
+                        } else if (ai_tcp_stage == 1)
                             serial_write("AI_GATEWAY_HTTP_SESSION_REQUEST_TX\n");
                         else if (ai_tcp_stage == 2) {
                             ai_plan_requested = 1;
@@ -2144,10 +2147,6 @@ static void network_poll(void) {
                             ai_iteration_requested = 1;
                             fb_progress(23, "AI ITERATION: SOURCE SNAPSHOT SENT", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_ITERATION_REQUEST_TX bytes=");
-                            serial_hex(request_length);
-                            serial_write("\n");
-                        }
-                        if (ai_tcp_stage == 6) {
                             serial_hex(request_length);
                             serial_write("\n");
                         }
