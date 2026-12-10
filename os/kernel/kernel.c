@@ -88,6 +88,11 @@ static void ollama_model_menu_redraw(void);
 static void ollama_model_confirm(const char *input_method);
 static void ai_provider_menu_redraw(void);
 static void ai_provider_confirm(const char *input_method);
+static void ai_connections_init(void);
+static uint8_t ai_connection_field_count(void);
+static const char *ai_connection_field_name(uint8_t field);
+static void ai_connection_value_redraw(void);
+static int ai_connection_value_apply(void);
 static void fb_plan_step_render(uint32_t index, const char *status,
                                 const char *id, const char *kind);
 
