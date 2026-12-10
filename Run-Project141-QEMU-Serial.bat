@@ -6,6 +6,9 @@ set "ROOT=%~dp0"
 set "ISO=%ROOT%build\out\project141.iso"
 set "LOG=%ROOT%serial.log"
 set "QEMU=C:\Program Files\qemu\qemu-system-x86_64.exe"
+set "TESTDIR=%ROOT%build\out\storage-test"
+set "VIRTIO_DISK=%TESTDIR%\virtio-test.raw"
+set "AHCI_DISK=%TESTDIR%\ahci-test.raw"
 
 echo ==========================================
 echo  Project141 - QEMU serial log
@@ -32,10 +35,33 @@ if not exist "%QEMU%" (
     set "QEMU=qemu-system-x86_64.exe"
 )
 
+if not exist "%TESTDIR%" mkdir "%TESTDIR%"
+if not exist "%VIRTIO_DISK%" (
+    fsutil file createnew "%VIRTIO_DISK%" 16777216 >nul
+    if errorlevel 1 (
+        echo ERROR: Could not create disposable VirtIO test image.
+        pause
+        exit /b 1
+    )
+)
+if not exist "%AHCI_DISK%" (
+    fsutil file createnew "%AHCI_DISK%" 16777216 >nul
+    if errorlevel 1 (
+        echo ERROR: Could not create disposable AHCI test image.
+        pause
+        exit /b 1
+    )
+)
+
 if exist "%LOG%" del /q "%LOG%"
 
 echo ISO: "%ISO%"
 echo Serial log: "%LOG%"
+echo.
+echo Storage test images (16 MiB each, unpartitioned):
+echo   VirtIO: "%VIRTIO_DISK%"
+echo   AHCI:   "%AHCI_DISK%"
+echo These are disposable image files; no physical disk is opened.
 echo.
 echo Starting QEMU. Close the VM window when the test is complete.
 echo The serial output will be saved to serial.log.
@@ -53,6 +79,11 @@ echo.
   -display gtk ^
   -netdev user,id=net0 ^
   -device virtio-net-pci,netdev=net0 ^
+  -drive "if=none,id=virtio_test,format=raw,file=%VIRTIO_DISK%" ^
+  -device virtio-blk-pci,disable-modern=on,drive=virtio_test ^
+  -device ich9-ahci,id=ahci ^
+  -drive "if=none,id=ahci_test,format=raw,file=%AHCI_DISK%" ^
+  -device ide-hd,drive=ahci_test,bus=ahci.0 ^
   -serial file:"%LOG%"
 
 set "QEMU_EXIT=%ERRORLEVEL%"
