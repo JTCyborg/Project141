@@ -35,7 +35,16 @@ int main(void) {
     assert(memcmp(record,P141_JOURNAL_RECORD_MAGIC,8)==0);
     assert(record[12]==sizeof(msg));
     assert(memcmp(record+32,msg,sizeof(msg))==0);
+    assert(recovered.record_count==1u);
+    struct p141_journal_record info;
+    char recovered_payload[64]={0};
+    assert(p141_journal_read(&recovered,0,&info,recovered_payload,sizeof(recovered_payload))==0);
+    assert(info.type==7u && info.sequence==1u && info.payload_length==sizeof(msg));
+    assert(memcmp(recovered_payload,msg,sizeof(msg))==0);
     assert(p141_journal_crc32(msg,sizeof(msg))!=0);
+    disk[10][32] ^= 0x01u;
+    assert(p141_journal_mount(&recovered,&dev,8,64)==-4);
+    disk[10][32] ^= 0x01u;
     assert(p141_journal_append(&recovered,1,msg,P141_JOURNAL_MAX_PAYLOAD+1u,0)==-1);
     assert(p141_journal_mount(&recovered,&dev,120,16)==-1);
     return 0;
