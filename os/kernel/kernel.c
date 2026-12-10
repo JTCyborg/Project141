@@ -2087,6 +2087,8 @@ static void ollama_run_native_dispatcher(void) {
             serial_write(" reason=native-runner-not-implemented\n");
             continue;
         }
+        ai_selected_step_index = job.index;
+        fb_agent_refresh();
         if (job.step && network_text_equal(job.step->kind, "inspect")) {
             char result_path[64];
             if (agent_executor_run_local(&job, result_path, sizeof(result_path))) {
