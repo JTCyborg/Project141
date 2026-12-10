@@ -40,7 +40,7 @@ def validate_plan(plan: Any) -> dict[str, Any]:
     if not isinstance(plan, dict):
         raise ApiError(502, "plan_must_be_an_object")
     summary, steps = plan.get("summary"), plan.get("steps")
-    if not isinstance(summary, str) or len(summary) > 4000:
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 4000:
         raise ApiError(502, "invalid_plan_summary")
     if not isinstance(steps, list) or len(steps) > 12:
         raise ApiError(502, "invalid_plan_steps")
@@ -50,7 +50,12 @@ def validate_plan(plan: Any) -> dict[str, Any]:
             raise ApiError(502, "invalid_plan_step")
         sid, kind = step.get("id"), step.get("kind")
         desc, inputs = step.get("description"), step.get("inputs", {})
-        if not isinstance(sid, str) or not sid or len(sid) > 64 or sid in seen:
+        # Small local models commonly emit numeric IDs even when the schema
+        # asks for strings. Normalize safe integer IDs instead of rejecting
+        # an otherwise usable plan; booleans are deliberately excluded.
+        if isinstance(sid, int) and not isinstance(sid, bool):
+            sid = str(sid)
+        if not isinstance(sid, str) or not sid.strip() or len(sid) > 64 or sid in seen:
             raise ApiError(502, "invalid_or_duplicate_step_id")
         if kind not in ALLOWED:
             raise ApiError(502, "unsupported_step_kind")
