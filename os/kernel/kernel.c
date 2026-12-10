@@ -2394,6 +2394,24 @@ static void network_poll(void) {
                         (NETWORK_TCP_SYN | NETWORK_TCP_ACK) &&
                     acknowledgement == ai_tcp_local_sequence + 1u) {
                     ai_tcp_remote_sequence = sequence + 1u;
+                    /* Complete the three-way handshake with a standalone ACK
+                     * before preparing/sending HTTP. This is deliberately
+                     * separate from the first data segment so a slow request
+                     * builder cannot leave the peer retransmitting SYN-ACK. */
+                    int handshake_ack_result = network_tcp_send(
+                        router_mac, network_config.address,
+                        ollama_server_ip, ai_tcp_local_port, ollama_server_port,
+                        ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
+                        NETWORK_TCP_ACK, 32768, 0, 0, 0x0149);
+                    serial_write("OLLAMA_TCP_HANDSHAKE_ACK_TX result=");
+                    serial_hex((uint64_t)(uint32_t)handshake_ack_result);
+                    serial_write(" stage=");
+                    serial_hex(ai_tcp_stage);
+                    serial_write("\n");
+                    if (handshake_ack_result <= 0) {
+                        serial_write("OLLAMA_TCP_HANDSHAKE_ACK_FAILED\n");
+                        return;
+                    }
                     static const uint8_t health_request[] =
                         "GET /api/tags HTTP/1.1\r\n"
                         "Host: 192.168.1.133:11434\r\n"
