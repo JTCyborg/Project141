@@ -2698,6 +2698,14 @@ static void network_poll(void) {
                         serial_hex(ai_tcp_local_port);
                         serial_write("\n");
                         if (ai_tcp_stage == 6) {
+                            /* Retire the completed plan-request connection BEFORE
+                             * accepting the plan: ollama_accept_chat_plan() starts
+                             * the native dispatcher, which may immediately open the
+                             * next TCP connection. Do not overwrite that new state
+                             * after the dispatcher returns. */
+                            ai_tcp_stage = 5;
+                            ai_tcp_connected = 0;
+                            ai_tcp_syn_sent = 0;
                             if (ollama_accept_chat_plan()) {
                                 serial_write("OLLAMA_CHAT_RESPONSE_ACCEPTED\n");
                             } else {
@@ -2711,9 +2719,6 @@ static void network_poll(void) {
                                 }
                                 serial_write("\n");
                             }
-                            ai_tcp_stage = 5;
-                            ai_tcp_connected = 0;
-                            ai_tcp_syn_sent = 0;
                         } else if (ai_tcp_stage == 7) {
                             if (ollama_accept_task_result()) {
                                 serial_write("AI_NATIVE_TASK_RESULT_ACCEPTED\n");
