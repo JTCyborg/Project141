@@ -711,6 +711,35 @@ static void fb_plan_step_render(uint32_t index, const char *status,
     fb_progress(7u + index, line, color);
 }
 
+static uint32_t fb_text_wrap(uint64_t x, uint64_t y,
+                             const char *text, uint64_t max_width,
+                             uint32_t max_lines, uint32_t color) {
+    if (!text || max_width < 6u * fb.scale || max_lines == 0u) return 0u;
+    uint64_t max_chars = max_width / (6u * fb.scale);
+    if (max_chars >= 160u) max_chars = 159u;
+    if (max_chars == 0u) return 0u;
+    uint32_t lines = 0u;
+    const char *cursor = text;
+    while (*cursor && lines < max_lines) {
+        char line[160];
+        uint32_t count = 0u;
+        uint32_t last_space = 0u;
+        while (cursor[count] && count < max_chars) {
+            line[count] = cursor[count];
+            if (line[count] == ' ') last_space = count;
+            ++count;
+        }
+        if (cursor[count] && last_space != 0u) count = last_space;
+        if (count == 0u) break;
+        line[count] = 0;
+        fb_text(x, y + (uint64_t)lines * 12u * fb.scale, line, color);
+        cursor += count;
+        while (*cursor == ' ') ++cursor;
+        ++lines;
+    }
+    return lines;
+}
+
 static void fb_agent_refresh(void) {
     if (!framebuffer_active) return;
     uint32_t total = agent_plan_count();
@@ -720,70 +749,154 @@ static void fb_agent_refresh(void) {
     uint32_t running = agent_plan_count_state(AGENT_STEP_CLAIMED);
     uint32_t pending = agent_plan_count_state(AGENT_STEP_READY);
     uint32_t remaining = total - done - failed - blocked;
+
+    /* Keep boot/network rows above the agent workspace; redraw the complete
+     * agent area from the authoritative queue on every state transition. */
+    const uint64_t top = 378u * fb.scale;
+    const uint64_t bottom = fb.height > 82u * fb.scale ?
+                            fb.height - 82u * fb.scale : fb.height;
+    if (bottom <= top) {
+        for (uint32_t i = 0; i < total && i < AGENT_PLAN_MAX_STEPS; ++i) {
+            const struct agent_plan_step *step = agent_plan_get(i);
+            if (!step) continue;
+            const char *status = step->state == AGENT_STEP_CLAIMED ? "RUNNING" :
+                step->state == AGENT_STEP_SUCCEEDED ? "DONE" :
+                step->state == AGENT_STEP_FAILED ? "FAILED" :
+                step->state == AGENT_STEP_BLOCKED ? "BLOCKED" : "WAITING";
+            fb_plan_step_render(i, status, step->id, step->kind);
+        }
+        return;
+    }
+    fb_fill(0, top, fb.width, bottom - top, fb.background);
+
+    const uint64_t margin = 24u * fb.scale;
+    const uint64_t left_x = margin;
+    const uint64_t left_width = fb.width * 43u / 100u;
+    const uint64_t right_x = fb.width * 47u / 100u;
+    const uint64_t right_width = fb.width > right_x + margin ?
+                                 fb.width - right_x - margin : 0u;
+    const uint64_t heading_y = top + 8u * fb.scale;
+    fb_text(left_x, heading_y, "TASK QUEUE", rgb(170, 205, 238));
+    fb_text(right_x, heading_y, "SELECTED TASK / EXECUTION DETAILS",
+            rgb(170, 205, 238));
+
+    const uint64_t list_top = top + 30u * fb.scale;
+    uint64_t list_height = bottom > list_top + 8u * fb.scale ?
+                           bottom - list_top - 8u * fb.scale : 0u;
+    uint64_t row_height = total ? list_height / total : 28u * fb.scale;
+    if (row_height > 42u * fb.scale) row_height = 42u * fb.scale;
+    if (row_height < 18u * fb.scale) row_height = 18u * fb.scale;
+
     for (uint32_t i = 0; i < total && i < AGENT_PLAN_MAX_STEPS; ++i) {
         const struct agent_plan_step *step = agent_plan_get(i);
         if (!step) continue;
-        const char *status = "PENDING";
-        if (step->state == AGENT_STEP_CLAIMED) status = "RUNNING";
-        else if (step->state == AGENT_STEP_SUCCEEDED) status = "DONE";
-        else if (step->state == AGENT_STEP_FAILED) status = "FAILED";
-        else if (step->state == AGENT_STEP_BLOCKED) status = "BLOCKED";
-        fb_plan_step_render(i, status, step->id, step->kind);
+        const uint64_t y = list_top + (uint64_t)i * row_height;
+        if (y + 10u * fb.scale >= bottom) break;
+        const char *status = "WAITING";
+        uint32_t color = rgb(135, 165, 198);
+        if (step->state == AGENT_STEP_CLAIMED) {
+            status = "RUNNING"; color = rgb(235, 190, 90);
+        } else if (step->state == AGENT_STEP_SUCCEEDED) {
+            status = "DONE"; color = rgb(95, 210, 160);
+        } else if (step->state == AGENT_STEP_FAILED) {
+            status = "FAILED"; color = rgb(240, 110, 110);
+        } else if (step->state == AGENT_STEP_BLOCKED) {
+            status = "BLOCKED"; color = rgb(240, 110, 110);
+        }
+        char line[128];
+        uint32_t used = 0u;
+        line[0] = 0;
+        fb_append_u32(line, sizeof(line), &used, i + 1u);
+        fb_append_text(line, sizeof(line), &used, ". ");
+        fb_append_text(line, sizeof(line), &used, status);
+        fb_append_text(line, sizeof(line), &used, "  ");
+        fb_append_text(line, sizeof(line), &used, step->kind);
+        fb_append_text(line, sizeof(line), &used, "  ");
+        fb_append_text(line, sizeof(line), &used, step->id);
+        fb_text(left_x, y, line, color);
+        if (row_height >= 30u * fb.scale)
+            fb_text_wrap(left_x + 12u * fb.scale,
+                         y + 12u * fb.scale, step->description,
+                         left_width - 12u * fb.scale, 2u,
+                         rgb(175, 190, 208));
     }
 
-    fb_progress(19, "CURRENT STEP DETAILS", rgb(170, 205, 238));
     const struct agent_plan_step *current = agent_plan_get(ai_selected_step_index);
-    if (current) {
-        char line[256];
-        uint32_t used = 0;
+    uint64_t detail_y = list_top;
+    if (current && right_width > 0u) {
+        char line[160];
+        uint32_t used = 0u;
         line[0] = 0;
         fb_append_text(line, sizeof(line), &used, "TASK: ");
         fb_append_text(line, sizeof(line), &used, current->id);
-        fb_append_text(line, sizeof(line), &used, "  TYPE: ");
+        fb_append_text(line, sizeof(line), &used, "    TYPE: ");
         fb_append_text(line, sizeof(line), &used, current->kind);
-        fb_progress(20, line, rgb(95, 210, 160));
+        fb_text(right_x, detail_y, line, rgb(95, 210, 160));
+        detail_y += 20u * fb.scale;
 
-        const char *state = "WAITING";
+        const char *state = "WAITING - NOT STARTED";
         uint32_t state_color = rgb(135, 165, 198);
-        if (current->state == AGENT_STEP_CLAIMED) { state = "RUNNING"; state_color = rgb(235, 190, 90); }
-        else if (current->state == AGENT_STEP_SUCCEEDED) { state = "COMPLETED"; state_color = rgb(95, 210, 160); }
-        else if (current->state == AGENT_STEP_FAILED) { state = "FAILED"; state_color = rgb(240, 110, 110); }
-        else if (current->state == AGENT_STEP_BLOCKED) { state = "BLOCKED - EXECUTOR UNAVAILABLE"; state_color = rgb(240, 110, 110); }
-        fb_progress(21, state, state_color);
-        fb_progress(22, "OBJECTIVE:", rgb(170, 205, 238));
-        fb_progress(23, current->description, rgb(210, 220, 232));
-        fb_progress(24, current->state == AGENT_STEP_SUCCEEDED ?
-            "RESULT: SAVED IN NATIVE RAM WORKSPACE" :
-            current->state == AGENT_STEP_FAILED ? "RESULT: FAILED - SEE SERIAL LOG" :
-            current->state == AGENT_STEP_BLOCKED ? "RESULT: BLOCKED - REQUIRED RUNNER MISSING" :
-            current->state == AGENT_STEP_CLAIMED ? "RESULT: WAITING FOR OLLAMA RESPONSE" :
-            "RESULT: NOT STARTED", state_color);
+        if (current->state == AGENT_STEP_CLAIMED) {
+            state = "RUNNING - WAITING FOR MODEL RESPONSE";
+            state_color = rgb(235, 190, 90);
+        } else if (current->state == AGENT_STEP_SUCCEEDED) {
+            state = "COMPLETED - RESULT STORED IN RAM WORKSPACE";
+            state_color = rgb(95, 210, 160);
+        } else if (current->state == AGENT_STEP_FAILED) {
+            state = "FAILED - SEE TASK RESULT / SERIAL LOG";
+            state_color = rgb(240, 110, 110);
+        } else if (current->state == AGENT_STEP_BLOCKED) {
+            state = "BLOCKED - REQUIRED NATIVE RUNNER MISSING";
+            state_color = rgb(240, 110, 110);
+        }
+        fb_text_wrap(right_x, detail_y, state, right_width, 2u, state_color);
+        detail_y += 30u * fb.scale;
+        fb_text(right_x, detail_y, "OBJECTIVE", rgb(170, 205, 238));
+        detail_y += 14u * fb.scale;
+        uint32_t wrapped = fb_text_wrap(right_x, detail_y,
+            current->description, right_width, 5u, rgb(220, 230, 242));
+        detail_y += ((uint64_t)wrapped + 1u) * 12u * fb.scale;
+        if (current->state == AGENT_STEP_SUCCEEDED)
+            fb_text_wrap(right_x, detail_y,
+                "RESULT: saved in os/agent/results/step-01.md",
+                right_width, 2u, rgb(95, 210, 160));
+        else if (current->state == AGENT_STEP_BLOCKED)
+            fb_text_wrap(right_x, detail_y,
+                "NEXT REQUIREMENT: implement a native build/test runner",
+                right_width, 2u, rgb(240, 150, 120));
+        else if (current->state == AGENT_STEP_CLAIMED)
+            fb_text_wrap(right_x, detail_y,
+                "CURRENT ACTION: request sent directly to Ollama over TCP",
+                right_width, 2u, rgb(235, 190, 90));
+        else
+            fb_text_wrap(right_x, detail_y,
+                "RESULT: not started; waiting for earlier tasks",
+                right_width, 2u, rgb(135, 165, 198));
     } else {
-        fb_progress(20, "TASK: NO PLAN STEP SELECTED", rgb(135, 165, 198));
-        fb_progress(21, "OBJECTIVE: WAITING FOR PLAN", rgb(135, 165, 198));
-        fb_progress(22, "EXECUTION: NOT STARTED", rgb(135, 165, 198));
-        fb_progress(23, "RESULT: NONE", rgb(135, 165, 198));
-        fb_progress(24, "DETAIL: WAITING FOR OLLAMA PLAN", rgb(135, 165, 198));
+        fb_text(right_x, detail_y, "No task selected", rgb(135, 165, 198));
+        fb_text(right_x, detail_y + 18u * fb.scale,
+                "Waiting for the initial plan from Ollama",
+                rgb(135, 165, 198));
     }
 
-    char line[160];
-    uint32_t used = 0;
-    line[0] = 0;
-    fb_append_text(line, sizeof(line), &used, "PLAN: DONE ");
-    fb_append_u32(line, sizeof(line), &used, done);
-    fb_append_text(line, sizeof(line), &used, "/");
-    fb_append_u32(line, sizeof(line), &used, total);
-    fb_append_text(line, sizeof(line), &used, "  RUNNING ");
-    fb_append_u32(line, sizeof(line), &used, running);
-    fb_append_text(line, sizeof(line), &used, "  WAITING ");
-    fb_append_u32(line, sizeof(line), &used, pending);
-    fb_append_text(line, sizeof(line), &used, "  BLOCKED ");
-    fb_append_u32(line, sizeof(line), &used, blocked);
-    fb_append_text(line, sizeof(line), &used, "  FAILED ");
-    fb_append_u32(line, sizeof(line), &used, failed);
-    fb_append_text(line, sizeof(line), &used, "  LEFT ");
-    fb_append_u32(line, sizeof(line), &used, remaining);
-    fb_progress(25, line, rgb(170, 205, 238));
+    char summary[192];
+    uint32_t used = 0u;
+    summary[0] = 0;
+    fb_append_text(summary, sizeof(summary), &used, "PROGRESS  DONE ");
+    fb_append_u32(summary, sizeof(summary), &used, done);
+    fb_append_text(summary, sizeof(summary), &used, "/");
+    fb_append_u32(summary, sizeof(summary), &used, total);
+    fb_append_text(summary, sizeof(summary), &used, "    RUNNING ");
+    fb_append_u32(summary, sizeof(summary), &used, running);
+    fb_append_text(summary, sizeof(summary), &used, "    WAITING ");
+    fb_append_u32(summary, sizeof(summary), &used, pending);
+    fb_append_text(summary, sizeof(summary), &used, "    BLOCKED ");
+    fb_append_u32(summary, sizeof(summary), &used, blocked);
+    fb_append_text(summary, sizeof(summary), &used, "    FAILED ");
+    fb_append_u32(summary, sizeof(summary), &used, failed);
+    fb_append_text(summary, sizeof(summary), &used, "    REMAINING ");
+    fb_append_u32(summary, sizeof(summary), &used, remaining);
+    fb_text(margin, bottom + 8u * fb.scale, summary, rgb(170, 205, 238));
 }
 
 static void fb_progress_init(void) {
