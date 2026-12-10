@@ -202,6 +202,14 @@ run_case() {
 run_case "seabios-first" "format"
 run_case "seabios-recovery" "recovery"
 cp "$OVMF_VARS" "$LOG_DIR/OVMF_VARS.fd"
+AHCI_TEST_DISK_UEFI="$LOG_DIR/ahci-storage-test-uefi.raw"
+truncate -s 16M "$AHCI_TEST_DISK_UEFI"
+printf 'P141_AHCI_LBA7_READ_TEST' | dd of="$AHCI_TEST_DISK_UEFI" bs=1 seek=$((7 * 512)) conv=notrunc status=none
+printf 'P141_AHCI_WRITE_TEST_GUARD' | dd of="$AHCI_TEST_DISK_UEFI" bs=1 seek=$((7 * 512 + 128)) conv=notrunc status=none
+AHCI_TEST_DISK="$AHCI_TEST_DISK_UEFI"
+run_case "ovmf-uefi-first" "format" \
+    -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
+    -drive "if=pflash,format=raw,file=$LOG_DIR/OVMF_VARS.fd"
 run_case "ovmf-uefi-recovery" "recovery" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
     -drive "if=pflash,format=raw,file=$LOG_DIR/OVMF_VARS.fd"
