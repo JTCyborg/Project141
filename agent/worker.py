@@ -31,7 +31,8 @@ def main():
     ap.add_argument("--goal",default="Using the supplied repository files, create bootstrap/AGENT-IMPLEMENTATION-PLAN.md. This document must turn the existing Project141 architecture and Agent API v1 into a concrete, dependency-ordered implementation plan for the native x86-64 bootstrap agent: runtime constraints, boot handoff, network prerequisites, HTTP/TLS transport, session protocol, bounded job/patch exchange, build/test feedback, persistence/recovery, security boundaries, and measurable acceptance tests. Clearly separate existing code from proposed work. Do not merely say files are inaccessible. Return the complete new Markdown file and no unrelated edits.")
     args=ap.parse_args()
     if not 1<=args.iterations<=10: ap.error("--iterations must be 1..10")
-    src=args.source.resolve()\n    dst=(args.workspace.resolve() if args.workspace else src.parent/(src.name+"-agent-work-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S")))
+    src=args.source.resolve()
+    dst=(args.workspace.resolve() if args.workspace else src.parent/(src.name+"-agent-work-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S")))
     if not src.is_dir() or dst==src or src in dst.parents or dst in src.parents or dst.exists():
         raise RuntimeError("source must exist and workspace must be a new separate directory")
     dst.parent.mkdir(parents=True,exist_ok=True)
