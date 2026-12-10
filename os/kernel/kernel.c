@@ -1922,7 +1922,7 @@ static void network_poll(void) {
                                     ai_task_kind[4] == 'e' &&
                                     ai_task_kind[5] == 'c' &&
                                     ai_task_kind[6] == 't' &&
-                                    ai_task_kind[7] == '\0') {
+                                    ai_task_kind[7] == 0) {
                                     uint32_t findings =
                                         audit_record_source_excerpts(ai_iteration_summary,
                                                                      ai_task_id);
