@@ -61,6 +61,7 @@ clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/virtio_net.c" -o "$BUILD_DIR/o
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/virtio_blk.c" -o "$BUILD_DIR/obj/virtio_blk.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/ahci.c" -o "$BUILD_DIR/obj/ahci.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/disk_inventory.c" -o "$BUILD_DIR/obj/disk_inventory.o"
+clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/storage/raw_journal.c" -o "$BUILD_DIR/obj/raw_journal.o"
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/arp.c" -o "$BUILD_DIR/obj/arp.o"
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/ipv4.c" -o "$BUILD_DIR/obj/ipv4.o"
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/udp.c" -o "$BUILD_DIR/obj/udp.o"
@@ -68,7 +69,7 @@ clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/dns.c" -o "$BUILD_
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/tcp.c" -o "$BUILD_DIR/obj/tcp.o"
 
 ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
-  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/agent.o" "$BUILD_DIR/obj/workspace.o" "$BUILD_DIR/obj/audit.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/virtio_blk.o" "$BUILD_DIR/obj/ahci.o" "$BUILD_DIR/obj/disk_inventory.o" "$BUILD_DIR/obj/arp.o" "$BUILD_DIR/obj/ipv4.o" "$BUILD_DIR/obj/udp.o" "$BUILD_DIR/obj/dns.o" "$BUILD_DIR/obj/tcp.o" -o "$BUILD_DIR/kernel.elf"
+  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/agent.o" "$BUILD_DIR/obj/workspace.o" "$BUILD_DIR/obj/audit.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/virtio_blk.o" "$BUILD_DIR/obj/ahci.o" "$BUILD_DIR/obj/disk_inventory.o" "$BUILD_DIR/obj/raw_journal.o" "$BUILD_DIR/obj/arp.o" "$BUILD_DIR/obj/ipv4.o" "$BUILD_DIR/obj/udp.o" "$BUILD_DIR/obj/dns.o" "$BUILD_DIR/obj/tcp.o" -o "$BUILD_DIR/kernel.elf"
 
 cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
 cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
