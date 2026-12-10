@@ -1742,6 +1742,7 @@ static void network_poll(void) {
                                 &files_start, &files_end)) {
                             uint32_t p = files_start + 1u;
                             uint32_t proposed_total = agent_workspace_total_size();
+                            uint32_t proposed_new_files = 0;
                             uint8_t valid = 1;
                             ai_iteration_file_count = 0;
                             while (p < files_end - 1u) {
@@ -1787,7 +1788,13 @@ static void network_poll(void) {
                                         break;
                                     }
                                 }
-                                if (!found || proposed_total > AGENT_WORKSPACE_MAX_TOTAL_SIZE) {
+                                if (!found) {
+                                    ++proposed_new_files;
+                                    proposed_total += proposal->size;
+                                }
+                                if (proposed_total > AGENT_WORKSPACE_MAX_TOTAL_SIZE ||
+                                    agent_workspace_count() + proposed_new_files >
+                                        AGENT_WORKSPACE_MAX_FILES) {
                                     valid = 0; break;
                                 }
                                 for (uint32_t prior = 0; prior < ai_iteration_file_count; ++prior)
@@ -1800,7 +1807,7 @@ static void network_poll(void) {
                             }
                             if (valid && ai_iteration_file_count <= 5u) {
                                 for (uint32_t pi = 0; pi < ai_iteration_file_count; ++pi) {
-                                    if (!agent_workspace_replace(
+                                    if (!agent_workspace_put(
                                             ai_iteration_files[pi].path,
                                             ai_iteration_files[pi].content,
                                             ai_iteration_files[pi].size)) {
@@ -1817,6 +1824,11 @@ static void network_poll(void) {
                                 serial_write(ai_iteration_summary);
                                 if (ai_iteration_file_count != 0) {
                                     serial_write("\nAI_ITERATION_APPLIED_TO_RAM_ONLY\n");
+                                    serial_write("AI_WORKSPACE_FILES=");
+                                    serial_hex(agent_workspace_count());
+                                    serial_write(" bytes=");
+                                    serial_hex(agent_workspace_total_size());
+                                    serial_write("\n");
                                     fb_progress(23, "AI ITERATION: CHANGES IN RAM ONLY",
                                                 rgb(95, 210, 160));
                                 } else {
