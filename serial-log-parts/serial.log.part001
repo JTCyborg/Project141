@@ -68,16 +68,16 @@ VIRTIO_NET_RX_FRAME count=0x000000000000000A length=0x000000000000003C ethertype
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_SESSION_REQUEST_TX
 VIRTIO_NET_RX_FRAME count=0x000000000000000B length=0x000000000000003C ethertype=0x0000000000000800
+VIRTIO_NET_RX_FRAME count=0x000000000000000C length=0x000000000000003C ethertype=0x0000000000000800
 AI_GATEWAY_SESSION_CREATED
-VIRTIO_NET_RX_FRAME count=0x000000000000000C length=0x000000000000019E ethertype=0x0000000000000800
+VIRTIO_NET_RX_FRAME count=0x000000000000000D length=0x000000000000019E ethertype=0x0000000000000800
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
-VIRTIO_NET_RX_FRAME count=0x000000000000000D length=0x000000000000003C ethertype=0x0000000000000800
+VIRTIO_NET_RX_FRAME count=0x000000000000000E length=0x000000000000003C ethertype=0x0000000000000800
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_PLAN_REQUEST_TX
-VIRTIO_NET_RX_FRAME count=0x000000000000000E length=0x000000000000003C ethertype=0x0000000000000800
 VIRTIO_NET_RX_FRAME count=0x000000000000000F length=0x000000000000003C ethertype=0x0000000000000800
-VIRTIO_NET_RX_FRAME count=0x0000000000000010 length=0x00000000000003BA ethertype=0x0000000000000800
-AI_GATEWAY_HTTP_RESPONSE_FIN bytes=0x0000000000000384 complete=0x0000000000000001
+VIRTIO_NET_RX_FRAME count=0x0000000000000010 length=0x000000000000003C ethertype=0x0000000000000800
+AI_GATEWAY_HTTP_RESPONSE_FIN bytes=0x0000000000000407 complete=0x0000000000000001
 AI_GATEWAY_HTTP_RESPONSE_BEGIN
-HTTP/1.0 502 Bad Gateway..Server: Project141-AI-Gateway/0.1 Python/3.15.1..Date: Thu, 10 Dec 2026 10:27:39 GMT..Content-Type: application/json; charset=utf-8..Content-Length: 693..Cache-Control: no-store....{"error": "model_plan_schema_rejected:invalid_or_duplicate_step_id; response_preview={\"summary\":\"Establish a controlled autonomous development loop for Project141 by inspecting repository state, defining bounded patch boundaries, and generating source proposals without executing physical disk writes.\", \"steps\":[{\"id\":1,\"kind\":\"inspect\",\"description\":\"Analyze the Project141 repository structure to identify existing boot harnesses (Limine), gateway client code, and any existing agent logic or configuration schemas.\",\"inputs\":{\"repository_path\":\"/path/to/project141_repo\",\"focus_areas\":[\"bootloader_source\",\"gateway_client\",\"agent_core\",\"build_system\"]}}]}"}
+HTTP/1.0 502 Bad Gateway..Server: Project141-AI-Gateway/0.1 Python/3.15.1..Date: Thu, 10 Dec 2026 10:30:28 GMT..Content-Type: application/json; charset=utf-8..Content-Length: 824..Cache-Control: no-store....{"error": "model_plan_schema_rejected:invalid_or_duplicate_step_id; response_preview={\"summary\":\"Establish a controlled autonomous development loop for Project141 by inspecting repository state, defining bounded patch scopes, generating source proposals, and validating builds without physical disk writes.\", \"steps\":[{\"id\":1,\"kind\":\"inspect\",\"description\":\"Analyze the Project141 repository structure to identify existing boot harnesses (Limine), gateway client code, and build scripts.\",\"inputs\":{\"repository_path\":\"/path/to/project141_repo\",\"target_scope\":\"source_code_analysis_only\"}},{\"id\":2,\"kind\":\"design\",\"description\":\"Define the scope and constraints for the first autonomous development cycle, including allowed file modifications, build targets, and validation criteria.\",\""}
 AI_GATEWAY_HTTP_RESPONSE_END
