@@ -2426,7 +2426,7 @@ static void ai_provider_menu_redraw(void) {
         fb_progress(17, "UP/DOWN: NAVIGATE  1-6: QUICK SELECT  ESC: CLOSE",
                     rgb(170, 205, 238));
     }
-    fb_progress(19, "[*] = DEFAULT PROVIDER  KEY VALUES ARE NEVER DISPLAYED",
+    fb_progress(19, "[*] = DEFAULT  PROFILE VALUES RAM-ONLY  API KEY MASKED",
                 rgb(135, 165, 198));
     if (ai_provider_feedback[0])
         fb_progress(20, ai_provider_feedback,
