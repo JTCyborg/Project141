@@ -71,7 +71,7 @@ class Project141Environment(LocalEnvironment):
         limit=timeout or self.config.timeout
         try:
             result=subprocess.run(["wsl.exe","bash","-lc","cd "+shlex.quote(wsl_cwd)+" && "+command],
-                capture_output=True,text=True,encoding="utf-8",errors="replace",
+                stdout=subprocess.PIPE,text=True,encoding="utf-8",errors="replace",
                 stderr=subprocess.STDOUT,timeout=limit)
             output={"output":result.stdout,"returncode":result.returncode,"exception_info":""}
         except subprocess.TimeoutExpired as exc:
