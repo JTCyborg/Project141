@@ -415,7 +415,7 @@ static void console_message(const char *message) {
 /* Persistent boot/network progress visible in the QEMU framebuffer. */
 static void fb_progress(uint32_t row, const char *message, uint32_t color) {
     if (!framebuffer_active) return;
-    uint64_t y = (300u + (uint64_t)row * 22u) * fb.scale;
+    uint64_t y = (260u + (uint64_t)row * 20u) * fb.scale;
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
     fb_fill(24u * fb.scale, y - 3u * fb.scale,
             fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
