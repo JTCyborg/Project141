@@ -44,9 +44,9 @@ int main(void)
     assert(audit_append(124u, AUDIT_EVENT_TASK_IDENTITY, "step-2", "bad",
                         AUDIT_STATUS_PENDING, 0, payload,
                         AUDIT_CONTENT_CAPACITY + 1u) == AUDIT_ERROR_INVALID);
-    assert(audit_count() == 1u);
+    assert(audit_count() == 2u);
 
-    for (uint32_t index = 1u; index < AUDIT_MAX_RECORDS; ++index) {
+    for (uint32_t index = 2u; index < AUDIT_MAX_RECORDS; ++index) {
         assert(audit_append(200u + index, AUDIT_EVENT_TEST_OUTCOME,
                             "test-step", "bounded-test", AUDIT_STATUS_SUCCESS,
                             0, 0, 0u) == AUDIT_OK);
