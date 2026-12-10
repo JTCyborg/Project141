@@ -34,14 +34,18 @@ IMPORTANT VERIFIED REPOSITORY STATE:
 
 Plan the next concrete engineering increment toward the actual mission. Prioritize extending the existing native bounded workflow without undoing verified components: trustworthy source inspection, evidence-based task planning, safe bounded source proposals, stronger validation, explicit allow-listed build/test integration, and a bounded volatile audit trail. Keep native kernel work separate from the host gateway and external Limine bootloader.
 
-CURRENT PRIORITY ORDER (preserve this order in the first two plan steps):
-1. An inspect step focused specifically on the native networking boundary: inspect os/net/tcp.h, os/net/tcp.c, os/platform/virtio_net.h, and os/platform/pci.h as supplied in the RAM workspace. Identify public APIs, packet limits, validation, queue/DMA assumptions, and known TCP limitations. Do not invent missing files or behavior.
-2. A design step for a bounded volatile, append-only native agent audit trail that records selected task identity, verified source findings, accepted RAM-only proposals, and bounded job outcomes. It must not write to physical disks; identify the required RAM representation and recovery limitations.
-Do not spend the first step repeating the already completed general plan-queue/workspace inspection.
+CURRENT PRIORITY ORDER:
+1. Inspect the disk inventory interfaces: os/platform/disk_inventory.h, os/platform/disk_inventory.c, os/platform/ahci.h, and os/platform/virtio_blk.h. Report only APIs and facts visible in the supplied files. Distinguish device capacity and partition-table classification from any claim that sectors are free.
+2. Inspect the raw journal interfaces: os/storage/raw_journal.h, os/storage/raw_journal.c, os/storage/ahci_block.h, and os/storage/audit_journal.h. Explain exact caller-supplied extent semantics, read-only mount, explicit formatting, append/flush/commit ordering, record limits, and error handling.
+3. Design a versioned persistent agent-state format for audit, workspace checkpoints, task-plan progress, and session-resume metadata. Respect the journal's 480-byte payload limit, encode fields explicitly, and do not serialize native C structs or padding.
+4. Propose a small freestanding C codec under os/storage/ with bounded encode/decode, version and length validation, sequence checks, and CRC protection. Do not mount or write any physical device.
+5. Inspect the native agent lifecycle in os/agent/agent.h, os/agent/agent.c, os/agent/workspace.h, os/agent/workspace.c, os/agent/audit.h, and os/agent/audit.c. Identify safe checkpoint boundaries from actual control flow.
+6. Design crash-consistent checkpoint integration with duplicate-commit prevention and safe recovery. No physical extent may be selected automatically.
+7. Propose the smallest integration changes needed to mount a caller-supplied approved journal extent and restore/checkpoint state. If no approved extent exists, persistence must remain unavailable and normal boot must remain read-only.
+8. Define and run only allow-listed validation jobs against disposable test images: C unit tests, kernel build, BIOS/UEFI QEMU smoke, journal corruption and interrupted-commit tests.
+9. Review all changes for out-of-bounds access, integer overflow, partial-state mutation, replay, and accidental physical writes.
 
-Ground every proposal in the supplied goal and inventory. The planner may not receive the complete repository contents; do not invent filenames, scripts, APIs, configuration schemas, hardware facts, or test results. If a detail is not supplied, mark it unknown and request it as a required input rather than guessing.
-
-Return exactly one JSON object with keys summary (string) and steps (array). Each step has id, kind (one of inspect, design, write_source_proposal, build, test, review), description (string), inputs (object). Propose work only. Never request unrestricted shell execution, arbitrary commands, credentials, network scanning, physical disk writes, partitioning, formatting or installation. Never claim an operation was executed. Maximum 12 steps. Prefer small, verifiable steps that match the existing native architecture. Do not propose a Python interpreter in Limine or a Python-based replacement for the native agent."""
+The native kernel currently has no build/test executor. Do not pretend that proposal_only jobs execute inside the kernel. Any interim build/test execution belongs to the trusted host worker, which must use fixed named jobs in an isolated workspace; never accept model-supplied shell text."""
 
 
 class ApiError(Exception):
@@ -86,52 +90,44 @@ def validate_plan(plan: Any) -> dict[str, Any]:
         seen.add(sid)
         result.append({"id": sid, "kind": kind, "description": desc, "inputs": inputs})
 
-    # The required audit-trail workflow has three distinct phases:
-    # inspect evidence, design the format, then propose concrete native source.
-    # Small local models sometimes stop after the first two; add the proposal
-    # phase deterministically so a successful design cannot terminate the plan.
-    has_network_inspection = any(
-        step["kind"] == "inspect" and
-        all(path in step["description"] for path in
-            ("os/net/tcp.h", "os/net/tcp.c", "os/platform/virtio_net.h", "os/platform/pci.h"))
+    # Older local-model plans may repeat the already completed TCP/volatile-audit
+    # workflow. Replace that stale plan with the current storage roadmap, whose
+    # source files are explicitly included in the native workspace manifest.
+    storage_scoped = any(
+        "os/storage/raw_journal.h" in step["description"] or
+        "os/platform/disk_inventory.h" in step["description"]
         for step in result
     )
-    has_audit_design = any(
-        step["kind"] == "design" and
-        "audit trail" in step["description"].casefold()
-        for step in result
-    )
-    has_source_proposal = any(step["kind"] == "write_source_proposal" for step in result)
-    if (has_network_inspection and has_audit_design and
-            not has_source_proposal and len(result) < 12):
-        sid = "step-" + str(len(result) + 1)
-        while sid in seen:
-            sid += "-proposal"
-        result.append({
-            "id": sid,
-            "kind": "write_source_proposal",
-            "description": (
-                "Implement the RAM-only append-only audit trail as two complete "
-                "freestanding C11 source proposals: os/agent/audit.h and "
-                "os/agent/audit.c. Use a fixed-capacity 64-record static RAM array; "
-                "never overwrite records when full. Each record stores sequence, "
-                "caller-supplied timestamp, event type, task ID, subject, status, "
-                "exit code, bounded content length, content hash, and content bytes. "
-                "Provide reset, append, count, and indexed-read APIs; validate every "
-                "pointer, enum, string and content bound before mutation; use a "
-                "deterministic bounded hash. Include task identity, exact verified "
-                "source excerpts, accepted/rejected RAM proposals, and bounded "
-                "build/test outcomes. Include only <stdint.h>, no libc, allocation, "
-                "filesystem, disk I/O, or hardware access. RAM contents are lost on "
-                "reboot; do not claim persistence or runtime verification. The "
-                "proposal must return both complete files, not snippets or a plan."
-            ),
-            "inputs": {
-                "depends_on": [step["id"] for step in result if step["kind"] == "design"],
-                "proposal_only": True,
-                "physical_disk_writes": False
-            }
-        })
+    if not storage_scoped:
+        result = [
+            {"id": "step_1", "kind": "inspect",
+             "description": "Inspect os/platform/disk_inventory.h, os/platform/disk_inventory.c, os/platform/ahci.h, and os/platform/virtio_blk.h. Identify the read-only inventory API, device identity/capacity fields, LBA ranges read, MBR/GPT classification limits, and what cannot be inferred about free space.",
+             "inputs": {"read_only": True}},
+            {"id": "step_2", "kind": "inspect",
+             "description": "Inspect os/storage/raw_journal.h, os/storage/raw_journal.c, os/storage/ahci_block.h, and os/storage/audit_journal.h. Identify caller-supplied extent rules, read-only mount, explicit format, append/flush ordering, payload bounds, and recovery/error behavior.",
+             "inputs": {"read_only": True}},
+            {"id": "step_3", "kind": "design",
+             "description": "Design a versioned persistent agent-state schema for audit records, workspace checkpoints, task-plan progress, and session-resume metadata using bounded raw-journal records. No physical disk writes.",
+             "inputs": {"max_record_payload": 480, "physical_disk_writes": False}},
+            {"id": "step_4", "kind": "write_source_proposal",
+             "description": "Propose a freestanding C state codec under os/storage/ with explicit little-endian serialization, schema versioning, bounded lengths, sequence validation, and CRC checks. Do not mount or write a physical device.",
+             "inputs": {"proposal_only": True, "physical_disk_writes": False}},
+            {"id": "step_5", "kind": "inspect",
+             "description": "Inspect os/agent/agent.h, os/agent/agent.c, os/agent/workspace.h, os/agent/workspace.c, os/agent/audit.h, and os/agent/audit.c. Trace task selection, workspace mutation, audit append, and plan advancement to identify safe checkpoint boundaries.",
+             "inputs": {"read_only": True}},
+            {"id": "step_6", "kind": "design",
+             "description": "Design crash-consistent agent checkpoint integration, including commit ordering, duplicate-result prevention, and reboot recovery. Persistence must remain disabled without an explicitly approved exact disk extent.",
+             "inputs": {"physical_disk_writes": False}},
+            {"id": "step_7", "kind": "write_source_proposal",
+             "description": "Propose the smallest native integration changes to restore and checkpoint agent state through an already-mounted journal supplied with an explicit approved extent. Never select or format a physical extent automatically.",
+             "inputs": {"proposal_only": True, "physical_disk_writes": False}},
+            {"id": "step_8", "kind": "test",
+             "description": "Validate the state codec and journal integration with bounded C unit tests and disposable in-memory or generated QEMU disk images. Include invalid versions, lengths, CRCs, interrupted commits, and duplicate recovery.",
+             "inputs": {"disposable_media_only": True}},
+            {"id": "step_9", "kind": "review",
+             "description": "Review persistent-state changes for integer overflow, bounds errors, partial mutation, duplicate replay, unsafe extent selection, and any write path reachable during ordinary boot.",
+             "inputs": {"physical_disk_writes": False}}
+        ]
     return {"summary": summary, "steps": result}
 
 
