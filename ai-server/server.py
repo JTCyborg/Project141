@@ -326,9 +326,13 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         return {"summary": "The native RAM workspace is empty; no source inspection was possible.",
                 "files": [], "jobs": []}
 
+    # Restrict inspection to file paths explicitly named by the selected task.
+    scoped_manifest = [entry for entry in manifest if entry["path"] in goal]
+    files_to_inspect = scoped_manifest if scoped_manifest else manifest
+
     findings: list[str] = []
     reasoning_effort = os.environ.get("PROJECT141_REASONING_EFFORT", "none")
-    for index, entry in enumerate(manifest, start=1):
+    for index, entry in enumerate(files_to_inspect, start=1):
         path = entry["path"]
         content = entry["content"]
         file_guidance = (
@@ -408,14 +412,14 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                     continue
                 line_number = content.count("\n", 0, content.find(evidence)) + 1
                 verified.append(path + ":L" + str(line_number) +
-                                " [VERIFIED] " + claim.strip() +
-                                ' | evidence="' + evidence.replace('"', '\\"') + '"')
+                                " [MODEL_CLAIM; QUOTE_MATCH] " + claim.strip() +
+                                ' | exact_quote="' + evidence.replace('"', '\\"') + '"')
             if verified:
                 findings.extend(verified)
             else:
                 findings.append(path + ": no claims passed exact-quotation verification")
             print("project141-ai-server: MODEL_INSPECT_FILE "
-                  "index=" + str(index) + "/" + str(len(manifest)) +
+                  "index=" + str(index) + "/" + str(len(files_to_inspect)) +
                   " path=" + path + " verified=" + str(len(verified)) +
                   " rejected=" + str(rejected), flush=True)
         except (ApiError, urllib.error.URLError, TimeoutError,
@@ -427,13 +431,14 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                   " path=" + path + " status=failed detail=" + detail[:240],
                   flush=True)
 
-    verified_count = sum(" [VERIFIED] " in item for item in findings)
-    total_bytes = sum(len(entry["content"].encode("utf-8")) for entry in manifest)
+    matched_count = sum(" [MODEL_CLAIM; QUOTE_MATCH] " in item for item in findings)
+    total_bytes = sum(len(entry["content"].encode("utf-8")) for entry in files_to_inspect)
     summary = (
-        "Evidence-checked source inspection: " + str(verified_count) +
-        " claims passed exact quotation matching across " + str(len(manifest)) +
-        " files (" + str(total_bytes) + " source bytes). Exact quotations prove "
-        "that cited text exists, not that the model's interpretation is correct.\n" +
+        "Source inspection: " + str(matched_count) +
+        " model claims had quotations that exactly match " + str(len(files_to_inspect)) +
+        " task-scoped files (" + str(total_bytes) + " source bytes). QUOTE_MATCH "
+        "verifies only that the quotation exists; it does not verify the associated "
+        "claim. Treat every model claim as untrusted.\n" +
         "\n".join(findings)
     )
     return {"summary": summary[:4000], "files": [], "jobs": []}
