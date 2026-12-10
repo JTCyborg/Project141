@@ -40,7 +40,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
       - name: Validate Python agent sources
-        run: python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py build/create_workspace.py tests/test_agent_api.py
+        run: python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py agent/minisweagent_runner.py build/create_workspace.py tests/test_agent_api.py
+          python3 -m compileall -q agent/vendor/minisweagent
 
       - name: Build x86-64 kernel and hybrid boot ISO
         env:
