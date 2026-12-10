@@ -328,7 +328,7 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
             "important functions/data structures, direct dependencies visible in this "
             "file, and concrete implementation risks or observations. Do not invent "
             "facts about files not shown. If the file is a header, describe its API. "
-            "Return one JSON object only: {\\"summary\\":\\"concise findings\\","
+            "Return one JSON object only: {\"summary\":\"concise findings\","
             "\\"files\\":[],\\"jobs\\":[]}. No proposed changes are requested. "
             "The complete file is included below."
         )
