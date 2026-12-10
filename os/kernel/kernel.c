@@ -2482,7 +2482,22 @@ static void network_poll(void) {
                     }
                 } else if ((flags & NETWORK_TCP_RST) != 0) {
                     fb_progress(3, "AI PLAN: CONNECTION RESET - CHECK SERIAL LOG", rgb(240, 110, 110));
-                    serial_write("AI_GATEWAY_TCP_RESET_RX\n");
+                    serial_write("AI_GATEWAY_TCP_RESET_RX stage=");
+                    serial_hex(ai_tcp_stage);
+                    serial_write(" port=");
+                    serial_hex(ai_tcp_local_port);
+                    serial_write("\n");
+                    if (ai_tcp_stage == 7 && ai_active_job.step) {
+                        (void)agent_plan_complete(ai_active_job.index, 0);
+                        (void)audit_append(0u, AUDIT_EVENT_TASK_OUTCOME,
+                            ai_active_job.step->id, "ollama-tcp-reset",
+                            AUDIT_STATUS_FAILURE, -3, 0, 0u);
+                        serial_write("AI_NATIVE_TASK_FAILED reason=tcp-reset id=");
+                        serial_write(ai_active_job.step->id);
+                        serial_write("\n");
+                        serial_agent_progress("TASK_FAILED_TCP_RESET");
+                        ai_tcp_stage = 5;
+                    }
                     ai_tcp_connected = 0;
                     ai_tcp_syn_sent = 0;
                 } else if (ai_tcp_connected) {
@@ -2653,6 +2668,17 @@ static void network_poll(void) {
                         serial_hex(ai_http_response_length);
                         serial_write("\n");
                         ++ai_tcp_remote_sequence;
+                        /* TCP FIN consumes one sequence number and must be
+                         * acknowledged before the dispatcher opens another
+                         * Ollama connection. */
+                        (void)network_tcp_send(
+                            router_mac, network_config.address,
+                            ollama_server_ip, ai_tcp_local_port, ollama_server_port,
+                            ai_tcp_local_sequence, ai_tcp_remote_sequence,
+                            NETWORK_TCP_ACK, 32768, 0, 0, 0x0148);
+                        serial_write("OLLAMA_TCP_FIN_ACK_TX port=");
+                        serial_hex(ai_tcp_local_port);
+                        serial_write("\n");
                         if (ai_tcp_stage == 6) {
                             if (ollama_accept_chat_plan()) {
                                 serial_write("OLLAMA_CHAT_RESPONSE_ACCEPTED\n");
