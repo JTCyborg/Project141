@@ -34,7 +34,7 @@ if [[ ! -x "$LIMINE_DIR/limine" ]]; then
     exit 1
 fi
 
-mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" "$BUILD_DIR/iso_root/EFI/BOOT"
+mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" "$BUILD_DIR/iso_root/EFI/BOOT" "$ROOT/os/ai"
 python3 "$ROOT/build/create_workspace.py" "$BUILD_DIR/agent-workspace.bin"
 cp "$BUILD_DIR/agent-workspace.bin" "$BUILD_DIR/iso_root/boot/agent-workspace.bin"
 COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
@@ -60,6 +60,7 @@ case "${PROJECT141_ENABLE_STORAGE_JOURNAL_TEST:-0}" in
   *) echo "PROJECT141_ENABLE_STORAGE_JOURNAL_TEST must be 0 or 1" >&2; exit 1 ;;
 esac
 clang "${COMMON_CFLAGS[@]}" "${KERNEL_TEST_CFLAGS[@]}" -c "$ROOT/os/kernel/kernel.c" -o "$BUILD_DIR/obj/kernel.o"
+clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/ai/provider.c" -o "$BUILD_DIR/obj/ai_provider.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/agent/agent.c" -o "$BUILD_DIR/obj/agent.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/agent/workspace.c" -o "$BUILD_DIR/obj/workspace.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/agent/audit.c" -o "$BUILD_DIR/obj/audit.o"
@@ -84,7 +85,7 @@ clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/dns.c" -o "$BUILD_
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/tcp.c" -o "$BUILD_DIR/obj/tcp.o"
 
 ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
-  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/agent.o" "$BUILD_DIR/obj/workspace.o" "$BUILD_DIR/obj/audit.o" "$BUILD_DIR/obj/executor.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/virtio_blk.o" "$BUILD_DIR/obj/ahci.o" "$BUILD_DIR/obj/disk_inventory.o" "$BUILD_DIR/obj/raw_journal.o" "$BUILD_DIR/obj/ahci_block.o" "$BUILD_DIR/obj/audit_journal.o" "$BUILD_DIR/obj/agent_state_journal.o" "$BUILD_DIR/obj/arp.o" "$BUILD_DIR/obj/ipv4.o" "$BUILD_DIR/obj/udp.o" "$BUILD_DIR/obj/dns.o" "$BUILD_DIR/obj/tcp.o" -o "$BUILD_DIR/kernel.elf"
+  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/ai_provider.o" "$BUILD_DIR/obj/agent.o" "$BUILD_DIR/obj/workspace.o" "$BUILD_DIR/obj/audit.o" "$BUILD_DIR/obj/executor.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/virtio_blk.o" "$BUILD_DIR/obj/ahci.o" "$BUILD_DIR/obj/disk_inventory.o" "$BUILD_DIR/obj/raw_journal.o" "$BUILD_DIR/obj/ahci_block.o" "$BUILD_DIR/obj/audit_journal.o" "$BUILD_DIR/obj/agent_state_journal.o" "$BUILD_DIR/obj/arp.o" "$BUILD_DIR/obj/ipv4.o" "$BUILD_DIR/obj/udp.o" "$BUILD_DIR/obj/dns.o" "$BUILD_DIR/obj/tcp.o" -o "$BUILD_DIR/kernel.elf"
 
 cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
 cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
