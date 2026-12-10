@@ -24,6 +24,8 @@ enum agent_executor_action agent_executor_next(struct agent_executor_job *job);
 
 /* Stores model-produced analysis/proposal as a workspace artifact and marks
  * the claimed plan entry successful. This never edits source files or disks. */
+int agent_executor_run_local(const struct agent_executor_job *job,
+                             char *path_out, uint32_t path_capacity);
 int agent_executor_store_result(const struct agent_executor_job *job,
                                 const char *content, uint32_t length,
                                 char *path_out, uint32_t path_capacity);
