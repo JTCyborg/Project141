@@ -80,6 +80,9 @@ static void serial_u32(uint32_t value) {
     while (used != 0u) serial_putc(digits[--used]);
 }
 
+static void fb_text(uint64_t x, uint64_t y, const char *text, uint32_t color);
+static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
+static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_agent_refresh(void);
 static uint32_t ai_selected_step_index;
 static void network_ai_tcp_connect(void);
@@ -2221,31 +2224,25 @@ static int ai_parse_ipv4(const char *text, uint8_t out[4]) {
 static void ai_connection_value_redraw(void) {
     if (!framebuffer_active) return;
     ai_connection_screen_clear();
-    fb_progress(1, "EDIT PROVIDER PROFILE VALUE",
-                rgb(235, 190, 90));
-    fb_progress(2, "TYPE TO REPLACE/EXTEND  BACKSPACE: DELETE LAST CHARACTER",
-                rgb(170, 205, 238));
-    char line[280];
-    uint32_t n = 0u;
-    line[0] = 0;
-    fb_append_text(line, sizeof(line), &n,
-                   ai_connection_field_name(ai_connection_edit_field));
-    fb_append_text(line, sizeof(line), &n, ": ");
-    if (ai_connection_edit_field == 3u) {
-        fb_append_text(line, sizeof(line), &n, "[");
-        for (uint32_t i = 0u; i < command_length && n + 2u < sizeof(line); ++i)
-            line[n++] = '*';
-        line[n++] = ']';
-        line[n] = 0;
-    } else {
-        fb_append_text(line, sizeof(line), &n, command_line);
-    }
-    fb_progress(5, line, rgb(95, 210, 160));
-    fb_progress(8, "ENTER: SAVE VALUE",
-                rgb(95, 210, 160));
-    fb_progress(9, "ESC: CANCEL WITHOUT SAVING",
-                rgb(170, 205, 238));
+    ai_ui_header("EDIT CONNECTION", "Change the selected provider profile");
+    const uint64_t s=fb.scale;
+    const uint64_t x=24u*s,y=150u*s,w=fb.width-48u*s,h=360u*s;
+    ai_ui_panel(x,y,w,h,rgb(95,210,160));
+    fb_text(x+24u*s,y+24u*s,"PROVIDER FIELD",rgb(235,190,90));
+    fb_text(x+24u*s,y+70u*s,ai_connection_field_name(ai_connection_edit_field),
+            rgb(95,210,160));
+    fb_text(x+24u*s,y+112u*s,"NEW VALUE",rgb(135,165,198));
+    if (ai_connection_edit_field==3u) {
+        char masked[128]; uint32_t n=0u;
+        while(n<command_length && n+2u<sizeof(masked))masked[n++]='*';
+        masked[n]=0; fb_text(x+24u*s,y+150u*s,masked,rgb(220,230,242));
+    } else fb_text(x+24u*s,y+150u*s,command_line,rgb(220,230,242));
+    fb_text(x+24u*s,y+220u*s,"TYPE TO ENTER THE VALUE",rgb(170,205,238));
+    fb_text(x+24u*s,y+244u*s,"BACKSPACE - DELETE LAST CHARACTER",rgb(170,205,238));
+    fb_text(x+24u*s,y+268u*s,"ENTER - SAVE VALUE",rgb(95,210,160));
+    fb_text(x+24u*s,y+292u*s,"ESC - CANCEL WITHOUT SAVING",rgb(170,205,238));
 }
+
 static int ai_connection_value_apply(void) {
     struct p141_ai_connection *connection =
         &ai_connections[ai_provider_selected_index];
@@ -2298,9 +2295,26 @@ static int ai_connection_value_apply(void) {
 
 static void ai_connection_screen_clear(void) {
     if (!framebuffer_active) return;
-    if (fb.height > 400u * fb.scale)
-        fb_fill(0u, 300u * fb.scale, fb.width,
-                fb.height - 400u * fb.scale, fb.background);
+    fb_fill(0u, 0u, fb.width, fb.height, fb.background);
+}
+
+static void ai_ui_header(const char *title, const char *subtitle) {
+    fb_fill(0u, 0u, fb.width, 104u * fb.scale, rgb(20, 48, 82));
+    fb_fill(24u * fb.scale, 88u * fb.scale,
+            fb.width - 48u * fb.scale, 2u * fb.scale, rgb(49, 130, 206));
+    fb_text(28u * fb.scale, 22u * fb.scale, "PROJECT141  /  AI SETTINGS",
+            rgb(255, 255, 255));
+    fb_text(28u * fb.scale, 54u * fb.scale, title, rgb(95, 210, 160));
+    fb_text(28u * fb.scale, 76u * fb.scale, subtitle, rgb(170, 205, 238));
+}
+
+static void ai_ui_panel(uint64_t x, uint64_t y, uint64_t w, uint64_t h,
+                        uint32_t accent) {
+    fb_fill(x, y, w, h, rgb(17, 29, 47));
+    fb_fill(x, y, w, 2u * fb.scale, accent);
+    fb_fill(x, y + h - 2u * fb.scale, w, 2u * fb.scale, rgb(49, 72, 99));
+    fb_fill(x, y, 2u * fb.scale, h, rgb(49, 72, 99));
+    fb_fill(x + w - 2u * fb.scale, y, 2u * fb.scale, h, rgb(49, 72, 99));
 }
 
 static const char *ai_provider_api_name(const struct p141_ai_provider_definition *d) {
@@ -2329,109 +2343,73 @@ static void ai_provider_menu_redraw(void) {
     ai_connections_init();
     if (!framebuffer_active) return;
     ai_connection_screen_clear();
+    ai_ui_header("CONNECTIONS", "Choose a provider, configure its endpoint and select a model");
 
-    fb_progress(1, "PROVIDERS  [3]  -  CONNECTION MANAGER",
-                rgb(235, 190, 90));
-    fb_progress(2, "UP/DOWN: MOVE  1-6: SELECT  ENTER: CONNECT  E: EDIT",
-                rgb(170, 205, 238));
-
-    for (uint32_t i = 0u; i < P141_AI_PROVIDER_COUNT; ++i) {
+    const uint64_t s = fb.scale;
+    const uint64_t left_x = 24u*s, top = 132u*s;
+    const uint64_t left_w = 300u*s, panel_h = 470u*s;
+    const uint64_t right_x = 344u*s, right_w = fb.width - right_x - 24u*s;
+    ai_ui_panel(left_x, top, left_w, panel_h, rgb(49,130,206));
+    ai_ui_panel(right_x, top, right_w, panel_h, rgb(95,210,160));
+    fb_text(left_x+18u*s, top+18u*s, "PROVIDERS", rgb(235,190,90));
+    for (uint32_t i=0u; i<P141_AI_PROVIDER_COUNT; ++i) {
         const struct p141_ai_provider_definition *d =
             p141_ai_provider_get((enum p141_ai_provider_id)i);
-        char line[128];
-        uint32_t n = 0u;
-        line[0] = 0;
-        fb_append_text(line, sizeof(line), &n,
-                       i == ai_provider_selected_index ? "> " : "  ");
-        fb_append_text(line, sizeof(line), &n,
-                       i == ai_provider_default_index ? "[*] " : "[ ] ");
-        fb_append_u32(line, sizeof(line), &n, i + 1u);
-        fb_append_text(line, sizeof(line), &n, "  ");
-        fb_append_text(line, sizeof(line), &n, d ? d->name : "UNKNOWN");
-        if (i == P141_AI_OLLAMA)
-            fb_append_text(line, sizeof(line), &n, "  (LOCAL)");
-        else
-            fb_append_text(line, sizeof(line), &n, "  (CLOUD)");
-        fb_progress(3u + i, line,
-                    i == ai_provider_selected_index
-                        ? rgb(95, 210, 160) : rgb(170, 205, 238));
+        uint64_t y=top+(62u+i*58u)*s;
+        uint32_t color=i==ai_provider_selected_index
+            ? rgb(95,210,160) : rgb(170,205,238);
+        if (i==ai_provider_selected_index)
+            fb_fill(left_x+10u*s,y-9u*s,left_w-20u*s,38u*s,rgb(29,55,78));
+        fb_text(left_x+20u*s,y,
+                i==ai_provider_selected_index ? ">" : " ",color);
+        fb_text(left_x+42u*s,y,i==ai_provider_default_index ? "[*]" : "[ ]",
+                i==ai_provider_default_index ? rgb(235,190,90) : color);
+        fb_text(left_x+76u*s,y,d?d->name:"UNKNOWN",color);
+        fb_text(left_x+42u*s,y+16u*s,i==P141_AI_OLLAMA?"LOCAL":"CLOUD",
+                rgb(135,165,198));
     }
 
     const struct p141_ai_provider_definition *d =
         p141_ai_provider_get((enum p141_ai_provider_id)ai_provider_selected_index);
-    const struct p141_ai_connection *c =
-        &ai_connections[ai_provider_selected_index];
-    if (d) {
-        char line[256];
-        uint32_t n = 0u;
-        line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "SELECTED: ");
-        fb_append_text(line, sizeof(line), &n, d->name);
-        fb_append_text(line, sizeof(line), &n, "  |  ");
-        fb_append_text(line, sizeof(line), &n, ai_provider_api_name(d));
-        fb_progress(10, line, rgb(235, 190, 90));
+    const struct p141_ai_connection *c=&ai_connections[ai_provider_selected_index];
+    fb_text(right_x+20u*s,top+18u*s,"SELECTED PROVIDER",rgb(235,190,90));
+    fb_text(right_x+20u*s,top+58u*s,d?d->name:"UNKNOWN",rgb(95,210,160));
+    fb_text(right_x+20u*s,top+100u*s,"API TYPE",rgb(135,165,198));
+    fb_text(right_x+180u*s,top+100u*s,ai_provider_api_name(d),rgb(220,230,242));
+    fb_text(right_x+20u*s,top+144u*s,"HOST",rgb(135,165,198));
+    fb_text(right_x+180u*s,top+144u*s,c->host,rgb(220,230,242));
+    fb_text(right_x+20u*s,top+188u*s,"PORT",rgb(135,165,198));
+    char value[32]; uint32_t n=0u; fb_append_u32(value,sizeof(value),&n,c->port);
+    fb_text(right_x+180u*s,top+188u*s,value,rgb(220,230,242));
+    fb_text(right_x+20u*s,top+232u*s,"MODEL",rgb(135,165,198));
+    fb_text(right_x+180u*s,top+232u*s,c->model,rgb(220,230,242));
+    fb_text(right_x+20u*s,top+276u*s,"AUTHENTICATION",rgb(135,165,198));
+    fb_text(right_x+180u*s,top+276u*s,ai_provider_auth_name(d?d->auth:P141_AI_AUTH_NONE),rgb(220,230,242));
+    fb_text(right_x+20u*s,top+320u*s,"API KEY",rgb(135,165,198));
+    fb_text(right_x+180u*s,top+320u*s,
+            d && d->auth==P141_AI_AUTH_NONE?"NOT REQUIRED":
+            (c->api_key[0]?"CONFIGURED (HIDDEN)":"NOT CONFIGURED"),
+            rgb(220,230,242));
+    fb_text(right_x+20u*s,top+364u*s,"CONNECTION STATUS",rgb(135,165,198));
+    fb_text(right_x+180u*s,top+364u*s,
+            ai_provider_selected_index==P141_AI_OLLAMA?"HTTP READY":"TLS NOT IMPLEMENTED",
+            ai_provider_selected_index==P141_AI_OLLAMA?rgb(95,210,160):rgb(235,190,90));
 
-        n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "ENDPOINT: ");
-        fb_append_text(line, sizeof(line), &n, d->tls_required ? "https://" : "http://");
-        fb_append_text(line, sizeof(line), &n, c->host);
-        fb_append_text(line, sizeof(line), &n, ":");
-        fb_append_u32(line, sizeof(line), &n, c->port);
-        fb_progress(11, line, rgb(170, 205, 238));
-
-        n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "MODEL: ");
-        fb_append_text(line, sizeof(line), &n, c->model);
-        fb_progress(12, line, rgb(170, 205, 238));
-
-        n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "AUTH: ");
-        fb_append_text(line, sizeof(line), &n, ai_provider_auth_name(d->auth));
-        fb_append_text(line, sizeof(line), &n, "  |  KEY: ");
-        fb_append_text(line, sizeof(line), &n,
-                       d->auth == P141_AI_AUTH_NONE ? "NOT NEEDED" :
-                       (c->api_key[0] ? "SET (HIDDEN)" : "NOT SET"));
-        fb_progress(13, line, rgb(170, 205, 238));
-
-        n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "STATUS: ");
-        if (d->id == P141_AI_OLLAMA) {
-            fb_append_text(line, sizeof(line), &n, "NATIVE HTTP AVAILABLE");
-        } else {
-            fb_append_text(line, sizeof(line), &n, "WAITING FOR NATIVE TLS");
-        }
-        fb_progress(14, line, d->tls_required
-                    ? rgb(235, 190, 90) : rgb(95, 210, 160));
-    }
-
-    if (ai_connection_edit_mode) {
-        fb_progress(16, "EDIT PROFILE: UP/DOWN CHOOSE FIELD  ENTER: EDIT VALUE",
-                    rgb(95, 210, 160));
-        for (uint32_t field = 0u; field < ai_connection_field_count(); ++field) {
-            if (field == ai_connection_edit_field) {
-                char line[96];
-                uint32_t n = 0u;
-                line[0] = 0;
-                fb_append_text(line, sizeof(line), &n, "EDITING FIELD: ");
-                fb_append_text(line, sizeof(line), &n,
-                               ai_connection_field_name((uint8_t)field));
-                fb_progress(17, line, rgb(235, 190, 90));
-            }
-        }
-        fb_progress(18, "ESC: RETURN TO PROVIDER LIST",
-                    rgb(170, 205, 238));
-    } else {
-        fb_progress(16, "ENTER: CONNECT  T: TEST  E: EDIT  S: SET DEFAULT",
-                    rgb(95, 210, 160));
-        fb_progress(17, "UP/DOWN: NAVIGATE  1-6: QUICK SELECT  ESC: CLOSE",
-                    rgb(170, 205, 238));
-    }
-    fb_progress(19, "[*] = DEFAULT  PROFILE VALUES RAM-ONLY  API KEY MASKED",
-                rgb(135, 165, 198));
+    const uint64_t fy=top+panel_h+18u*s;
+    ai_ui_panel(24u*s,fy,fb.width-48u*s,fb.height-fy-18u*s,rgb(235,190,90));
+    fb_text(42u*s,fy+14u*s,"KEYBOARD SHORTCUTS",rgb(235,190,90));
+    fb_text(42u*s,fy+42u*s,"UP / DOWN  - MOVE THROUGH PROVIDERS",rgb(220,230,242));
+    fb_text(42u*s,fy+62u*s,"1 - 6      - SELECT PROVIDER",rgb(220,230,242));
+    fb_text(42u*s,fy+82u*s,"ENTER      - CONNECT TO SELECTED PROVIDER",rgb(220,230,242));
+    fb_text(42u*s,fy+102u*s,"T          - TEST CONNECTION",rgb(220,230,242));
+    fb_text(42u*s,fy+122u*s,"E          - EDIT HOST, PORT, MODEL OR API KEY",rgb(220,230,242));
+    fb_text(42u*s,fy+142u*s,"S          - SET DEFAULT PROVIDER",rgb(220,230,242));
+    fb_text(42u*s,fy+162u*s,"ESC        - CLOSE SETTINGS",rgb(220,230,242));
+    fb_text(fb.width-390u*s,fy+162u*s,
+            "RAM ONLY  |  API KEY NEVER DISPLAYED",rgb(135,165,198));
     if (ai_provider_feedback[0])
-        fb_progress(20, ai_provider_feedback,
-                    ai_provider_feedback_color ? ai_provider_feedback_color :
-                    rgb(235, 190, 90));
+        fb_text(42u*s,fy+184u*s,ai_provider_feedback,ai_provider_feedback_color?
+                ai_provider_feedback_color:rgb(235,190,90));
 }
 
 static void ai_connection_value_begin(void) {
@@ -2553,27 +2531,28 @@ static void ollama_render_model_list(void) {
 static void ollama_model_menu_redraw(void) {
     if (!ollama_models_loaded || !framebuffer_active) return;
     ai_connection_screen_clear();
-    fb_progress(1, "MODELS  [4]  -  OLLAMA MODEL SELECTOR",
-                rgb(235, 190, 90));
-    fb_progress(2, "UP/DOWN: MOVE  ENTER: SELECT MODEL  1-8: QUICK SELECT",
-                rgb(170, 205, 238));
-    for (uint32_t i = 0; i < ollama_model_count; ++i) {
-        char line[128];
-        uint32_t n = 0u;
-        line[0] = 0;
-        fb_append_text(line, sizeof(line), &n,
-                       i == ollama_selected_model ? "> " : "  ");
-        fb_append_u32(line, sizeof(line), &n, i + 1u);
-        fb_append_text(line, sizeof(line), &n, "  ");
-        fb_append_text(line, sizeof(line), &n, ollama_models[i]);
-        fb_progress(3u + i, line, i == ollama_selected_model
-                    ? rgb(95, 210, 160) : rgb(170, 205, 238));
+    ai_ui_header("OLLAMA MODELS", "Select the model used by the native Project141 agent");
+    const uint64_t s=fb.scale,x=24u*s,y=140u*s,w=fb.width-48u*s,h=470u*s;
+    ai_ui_panel(x,y,w,h,rgb(95,210,160));
+    fb_text(x+20u*s,y+18u*s,"AVAILABLE MODELS",rgb(235,190,90));
+    for(uint32_t i=0u;i<ollama_model_count;++i){
+        uint64_t row=y+(58u+i*42u)*s;
+        uint32_t color=i==ollama_selected_model?rgb(95,210,160):rgb(220,230,242);
+        if(i==ollama_selected_model)
+            fb_fill(x+10u*s,row-8u*s,w-20u*s,30u*s,rgb(29,55,78));
+        fb_text(x+24u*s,row,i==ollama_selected_model?">":" ",color);
+        char number[16];uint32_t n=0u;fb_append_u32(number,sizeof(number),&n,i+1u);
+        fb_text(x+48u*s,row,number,color);
+        fb_text(x+90u*s,row,ollama_models[i],color);
     }
-    fb_progress(13, "ENTER: USE SELECTED MODEL",
-                rgb(95, 210, 160));
-    fb_progress(14, "ESC: RETURN TO CONSOLE",
-                rgb(170, 205, 238));
+    const uint64_t fy=y+h+18u*s;
+    ai_ui_panel(24u*s,fy,fb.width-48u*s,fb.height-fy-18u*s,rgb(235,190,90));
+    fb_text(42u*s,fy+18u*s,"UP / DOWN - SELECT MODEL",rgb(220,230,242));
+    fb_text(42u*s,fy+42u*s,"1 - 8 - QUICK SELECT MODEL",rgb(220,230,242));
+    fb_text(42u*s,fy+66u*s,"ENTER - USE SELECTED MODEL",rgb(95,210,160));
+    fb_text(42u*s,fy+90u*s,"ESC - RETURN TO PROVIDER SETTINGS",rgb(220,230,242));
 }
+
 static void ollama_model_confirm(const char *input_method) {
     if (!ollama_models_loaded || ollama_selected_model >= ollama_model_count)
         return;
