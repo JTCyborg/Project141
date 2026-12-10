@@ -976,6 +976,7 @@ static void network_poll(void) {
                 }
             }
         }
+        }
     }
     if (network_rx_packets <= 16) {
         uint16_t ether_type = 0;
