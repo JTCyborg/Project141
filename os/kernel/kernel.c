@@ -587,19 +587,25 @@ struct framebuffer_console {
 
 static struct framebuffer_console fb;
 static int framebuffer_active = 0;
-static char command_line[64];
+static char command_line[128];
 static uint32_t command_length;
 static char ai_provider_id[16] = "NONE";
 static uint8_t ai_provider_selection_active;
 static uint32_t ai_provider_selected_index;
-static const uint8_t ollama_server_ip[4] = {192, 168, 1, 133};
-static const uint16_t ollama_server_port = 11434;
+static uint8_t ollama_server_ip[4] = {192, 168, 1, 133};
+static uint16_t ollama_server_port = 11434;
 static char ollama_models[8][96];
 static uint32_t ollama_model_count;
 static uint32_t ollama_selected_model;
 static uint8_t ollama_models_loaded;
 static uint8_t ollama_model_selection_active;
 static uint8_t keyboard_extended_prefix;
+static uint8_t keyboard_shift_active;
+static struct p141_ai_connection ai_connections[P141_AI_PROVIDER_COUNT];
+static uint8_t ai_connections_initialized;
+static uint8_t ai_connection_edit_mode;
+static uint8_t ai_connection_value_mode;
+static uint8_t ai_connection_edit_field;
 
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
