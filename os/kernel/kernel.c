@@ -13,6 +13,7 @@
 #include "tcp.h"
 #include "agent.h"
 #include "workspace.h"
+#include "audit.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -1293,6 +1294,10 @@ static void network_ai_advance_plan(void) {
     serial_write(" kind=");
     serial_write(next_step->kind);
     serial_write("\n");
+    if (audit_append(0u, AUDIT_EVENT_TASK_IDENTITY, next_step->id,
+                     next_step->kind, AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_OK) {
+        serial_write("AI_AUDIT_TASK_RECORD_FAILED\n");
+    }
 
     /* No native build/test executor exists yet. Keep such a step claimed. */
     if (network_text_equal(next_step->kind, "build") ||
@@ -1657,6 +1662,11 @@ static void network_poll(void) {
                                 serial_write(" kind=");
                                 serial_write(selected_step->kind);
                                 serial_write("\n");
+                                if (audit_append(0u, AUDIT_EVENT_TASK_IDENTITY,
+                                        selected_step->id, selected_step->kind,
+                                        AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_OK) {
+                                    serial_write("AI_AUDIT_TASK_RECORD_FAILED\n");
+                                }
                                 fb_progress(19, "NATIVE AGENT: FIRST TASK CLAIMED",
                                             rgb(95, 210, 160));
                             } else {
@@ -1839,6 +1849,20 @@ static void network_poll(void) {
                                 serial_write("\nAI_ITERATION_SUMMARY ");
                                 serial_write(ai_iteration_summary);
                                 if (ai_iteration_file_count != 0) {
+                                    uint32_t audit_summary_length = 0u;
+                                    while (audit_summary_length < AUDIT_CONTENT_CAPACITY &&
+                                           ai_iteration_summary[audit_summary_length] != 0)
+                                        ++audit_summary_length;
+                                    if (audit_append(0u, AUDIT_EVENT_RAM_PROPOSAL_ACCEPTED,
+                                            ai_task_id, ai_task_kind, AUDIT_STATUS_SUCCESS,
+                                            0, (const uint8_t *)ai_iteration_summary,
+                                            audit_summary_length) != AUDIT_OK) {
+                                        serial_write("AI_AUDIT_PROPOSAL_RECORD_FAILED\n");
+                                    } else {
+                                        serial_write("AI_AUDIT_PROPOSAL_RECORDED sequence=");
+                                        serial_hex(audit_count());
+                                        serial_write("\n");
+                                    }
                                     serial_write("\nAI_ITERATION_APPLIED_TO_RAM_ONLY\n");
                                     serial_write("AI_WORKSPACE_FILES=");
                                     serial_hex(agent_workspace_count());
@@ -2209,6 +2233,24 @@ void _start(void) {
             serial_write("\n");
         }
     }
+
+    audit_reset();
+    struct audit_record audit_boot_record;
+    if (audit_append(0u, AUDIT_EVENT_TASK_IDENTITY, "boot", "kernel-start",
+                     AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_OK ||
+        audit_count() != 1u ||
+        audit_read(0u, &audit_boot_record) != AUDIT_OK ||
+        audit_boot_record.sequence != 1u) {
+        serial_write("AI_AUDIT_SELFTEST_FAILED\n");
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    serial_write("AI_AUDIT_READY records=");
+    serial_hex(audit_count());
+    serial_write(" capacity=");
+    serial_hex(AUDIT_MAX_RECORDS);
+    serial_write(" record_bytes=");
+    serial_hex(sizeof(struct audit_record));
+    serial_write("\n");
 
     if (pmm_init(memmap_request.response) != 0) {
         serial_write("PMM_INIT_FAILED\n");
