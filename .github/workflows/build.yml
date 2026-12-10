@@ -24,6 +24,7 @@ jobs:
 
       - name: Run native RAM workspace unit tests
         run: |
+          mkdir -p build/out
           cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_workspace.c os/agent/workspace.c -o build/out/test_workspace
           build/out/test_workspace
 
