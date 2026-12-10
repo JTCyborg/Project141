@@ -22,8 +22,7 @@ static uint16_t udp_checksum(const uint8_t source[4],
         sum += ((uint32_t)udp[i] << 8) | udp[i + 1];
     if (length & 1u) sum += (uint32_t)udp[length - 1] << 8;
     while (sum >> 16) sum = (sum & 0xffffu) + (sum >> 16);
-    uint16_t result = (uint16_t)~sum;
-    return result == 0 ? 0xffffu : result;
+    return (uint16_t)~sum;
 }
 
 int network_udp_send(const uint8_t destination_mac[6],
@@ -60,7 +59,7 @@ int network_udp_process(const uint8_t source_ip[4],
     if (length < 8 || length > datagram_length) return 0;
     uint16_t checksum = get_be16(&datagram[6]);
     if (checksum != 0 &&
-        udp_checksum(source_ip, destination_ip, datagram, length) != 0xffffu)
+        udp_checksum(source_ip, destination_ip, datagram, length) != 0)
         return 0;
     *source_port = get_be16(&datagram[0]);
     *destination_port = get_be16(&datagram[2]);
