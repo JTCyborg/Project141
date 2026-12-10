@@ -32,6 +32,19 @@ autonomous source-edit loop are not implemented yet.
    configuration.
 5. Add reconnect/retry behavior and test the same path on physical hardware.
 
+## Native cloud AI providers
+
+The native runtime currently connects directly to the configured Ollama
+instance over LAN HTTP. Public cloud providers are not yet enabled in the
+kernel: the current TCP implementation is limited and TLS/certificate
+verification is not implemented.
+
+The planned free-tier integrations are Google Gemini AI Studio, GroqCloud,
+and OpenRouter free models. Their model lists and quotas must be discovered
+from the live provider catalogues; Project141 must never silently select a
+paid model. See [docs/AI-PROVIDERS.md](docs/AI-PROVIDERS.md) for the network,
+TLS, credential, and adapter requirements.
+
 ## AI server and development tools
 
 `ai-server/` and `agent/` contain the earlier Python API/reference
