@@ -304,6 +304,38 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertEqual(response["error"], "session_invalid_or_expired")
 
+    def test_audit_plan_adds_source_proposal_after_design(self):
+        plan = server.validate_plan({"summary": "Audit trail plan", "steps": [
+            {"id": "step_1", "kind": "inspect",
+             "description": "Inspect os/net/tcp.h, os/net/tcp.c, "
+                            "os/platform/virtio_net.h, and os/platform/pci.h",
+             "inputs": {}},
+            {"id": "step_2", "kind": "design",
+             "description": "Design a resumable append-only native agent audit trail",
+             "inputs": {}},
+        ]})
+        self.assertEqual([step["kind"] for step in plan["steps"]],
+                         ["inspect", "design", "write_source_proposal"])
+        proposal = plan["steps"][2]
+        self.assertEqual(proposal["id"], "step-3")
+        self.assertIn("os/agent/", proposal["description"])
+        self.assertFalse(proposal["inputs"]["physical_disk_writes"])
+
+    def test_audit_plan_does_not_duplicate_existing_source_proposal(self):
+        plan = server.validate_plan({"summary": "Audit trail plan", "steps": [
+            {"id": "step_1", "kind": "inspect",
+             "description": "Inspect os/net/tcp.h, os/net/tcp.c, "
+                            "os/platform/virtio_net.h, and os/platform/pci.h",
+             "inputs": {}},
+            {"id": "step_2", "kind": "design",
+             "description": "Design a resumable append-only native agent audit trail",
+             "inputs": {}},
+            {"id": "step_3", "kind": "write_source_proposal",
+             "description": "Propose audit source", "inputs": {}},
+        ]})
+        self.assertEqual(sum(step["kind"] == "write_source_proposal"
+                             for step in plan["steps"]), 1)
+
     def test_unsafe_step_kind_rejected(self):
         with self.assertRaises(server.ApiError):
             server.validate_plan({"summary": "bad", "steps": [
