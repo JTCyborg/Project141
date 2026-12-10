@@ -1951,6 +1951,93 @@ static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
     return (uint16_t)(h + body_length);
 }
 
+static struct agent_executor_job ai_active_job;
+static uint16_t ollama_build_task_chat_request(uint8_t *out, uint16_t capacity) {
+    static const char system_prompt[] =
+        "You are a task worker for the native Project141 operating system. "
+        "Return a concise Markdown result for the requested task. Use only facts "
+        "provided in the task and workspace manifest. Do not claim to execute "
+        "commands, inspect unavailable files, or modify source. Do not suggest "
+        "destructive disk operations. For design, specify interfaces and state "
+        "transitions. For source proposals, provide code as a proposal only.";
+    char prompt[2048];
+    if (!out || capacity < 1024u || !ai_active_job.step ||
+        ollama_selected_model >= ollama_model_count) return 0;
+    uint16_t p = 0;
+    p = network_append_text(prompt, p, "Task ID: ");
+    p = network_append_text(prompt, p, ai_active_job.step->id);
+    p = network_append_text(prompt, p, "\nKind: ");
+    p = network_append_text(prompt, p, ai_active_job.step->kind);
+    p = network_append_text(prompt, p, "\nDescription: ");
+    p = network_append_text(prompt, p, ai_active_job.step->description);
+    p = network_append_text(prompt, p, "\nWorkspace manifest (paths and sizes): ");
+    for (uint32_t i = 0; i < agent_workspace_count(); ++i) {
+        const struct agent_workspace_file *file = agent_workspace_get(i);
+        if (!file) continue;
+        p = network_append_text(prompt, p, file->path);
+        p = network_append_text(prompt, p, " ");
+    }
+    p = network_append_text(prompt, p,
+        "\nProduce the requested task result. Clearly label assumptions and "
+        "unknowns. Do not state that code was built or tests were run.");
+    if (!p || p >= sizeof(prompt)) return 0;
+
+    uint16_t n = 256u;
+    n = network_append_text((char *)out, n, "{\"model\":");
+    n = network_append_json_string((char *)out, n, capacity,
+                                   ollama_models[ollama_selected_model]);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n,
+        ",\"stream\":false,\"messages\":[{\"role\":\"system\",\"content\":");
+    if (!n) return 0;
+    n = network_append_json_string((char *)out, n, capacity, system_prompt);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n, "},{\"role\":\"user\",\"content\":");
+    if (!n) return 0;
+    n = network_append_json_string((char *)out, n, capacity, prompt);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n, "}]}" );
+    if (!n || n <= 256u) return 0;
+    uint16_t body_length = (uint16_t)(n - 256u);
+    char header[256]; uint16_t h = 0;
+    h = network_append_text(header, h,
+        "POST /api/chat HTTP/1.1\r\nHost: 192.168.1.133:11434\r\n"
+        "Content-Type: application/json\r\nAccept: application/json\r\n"
+        "Content-Length: ");
+    h = network_append_decimal(header, h, body_length);
+    h = network_append_text(header, h, "\r\nConnection: close\r\n\r\n");
+    if ((uint32_t)h + body_length > capacity) return 0;
+    for (uint32_t i = 0; i < body_length; ++i) out[h + i] = out[256u + i];
+    for (uint32_t i = 0; i < h; ++i) out[i] = (uint8_t)header[i];
+    return (uint16_t)(h + body_length);
+}
+
+static int ollama_accept_task_result(void) {
+    uint32_t entity_length = 0;
+    char result[8192];
+    char path[64];
+    if (!network_http_extract_body(ai_http_response, ai_http_response_length,
+            ai_http_entity, sizeof(ai_http_entity), &entity_length) ||
+        !network_json_get_string(ai_http_entity, entity_length, "content",
+            result, sizeof(result))) return 0;
+    uint32_t length = 0;
+    while (length < sizeof(result) && result[length]) ++length;
+    if (!length || length >= sizeof(result)) return 0;
+    if (!agent_executor_store_result(&ai_active_job, result, length,
+                                     path, sizeof(path))) return 0;
+    serial_write("AI_NATIVE_TASK_RESULT_STORED id=");
+    serial_write(ai_active_job.step->id);
+    serial_write(" path=");
+    serial_write(path);
+    serial_write(" bytes=");
+    serial_u32(length);
+    serial_write("\n");
+    serial_agent_step(ai_active_job.index, "DONE - RESULT STORED IN RAM",
+        ai_active_job.step->id, ai_active_job.step->kind, path);
+    serial_agent_progress("TASK_COMPLETED");
+    return 1;
+}
+
 static void ollama_run_native_dispatcher(void) {
     for (uint32_t attempt = 0; attempt < AGENT_PLAN_MAX_STEPS; ++attempt) {
         struct agent_executor_job job;
@@ -1986,11 +2073,23 @@ static void ollama_run_native_dispatcher(void) {
             serial_write("AI_NATIVE_INSPECT_FAILED\\n");
             return;
         }
-        (void)agent_plan_release(job.index);
-        serial_write("AI_NATIVE_TASK_REQUIRES_MODEL_EXECUTION kind=");
-        if (job.step) serial_write(job.step->kind);
-        serial_write(" state=READY\\n");
-        serial_agent_progress("WAITING_FOR_TASK_INFERENCE");
+        ai_active_job = job;
+        ai_tcp_stage = 7;
+        ai_tcp_connected = 0;
+        ai_tcp_syn_sent = 0;
+        ai_tcp_local_port = (uint16_t)(49200u + job.index);
+        ai_tcp_remote_sequence = 0;
+        ai_tcp_local_sequence = 0x14120010u + (job.index * 0x100u);
+        ai_http_response_length = 0;
+        for (uint32_t clear_i = 0; clear_i < sizeof(ai_http_response); ++clear_i)
+            ai_http_response[clear_i] = 0;
+        serial_write("AI_NATIVE_TASK_INFERENCE_START id=");
+        serial_write(job.step->id);
+        serial_write(" kind=");
+        serial_write(job.step->kind);
+        serial_write("\n");
+        serial_agent_progress("TASK_INFERENCE_STARTED");
+        network_ai_tcp_connect();
         return;
     }
 }
