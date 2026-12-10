@@ -932,7 +932,7 @@ static void network_poll(void) {
                         "POST /v1/sessions HTTP/1.1\r\n"
                         "Host: 10.0.2.2:8787\r\n"
                         "Content-Type: application/json\r\n"
-                        "Content-Length: 104\r\n"
+                        "Content-Length: 111\r\n"
                         "Connection: close\r\n\r\n"
                         "{\"device_id\":\"project141-qemu\",\"inventory\":{\"architecture\":\"x86_64\",\"target_hardware\":{\"status\":\"not_probed\"}}}";
                     const uint8_t *request = ai_tcp_stage == 0 ?
