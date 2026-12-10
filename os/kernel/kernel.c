@@ -1391,6 +1391,11 @@ static void network_poll(void) {
                             ai_iteration_request, sizeof(ai_iteration_request));
                         request = ai_iteration_request;
                     }
+                    if (request_length == 0) {
+                        serial_write(ai_tcp_stage == 4 ?
+                            "AI_ITERATION_REQUEST_BUILD_FAILED\\n" :
+                            "AI_GATEWAY_HTTP_REQUEST_BUILD_FAILED\\n");
+                    }
                     int request_result = network_tcp_send_stream(
                         gateway_mac, network_config.address,
                         network_config.gateway, ai_tcp_local_port, 8787,
