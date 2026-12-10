@@ -996,7 +996,7 @@ static void network_poll(void) {
                         (flags & NETWORK_TCP_FIN) != 0) {
                         (void)network_tcp_send(
                             gateway_mac, network_config.address,
-                            network_config.gateway, 49152, 8787,
+                            network_config.gateway, ai_tcp_local_port, 8787,
                             ai_tcp_local_sequence, ai_tcp_remote_sequence,
                             NETWORK_TCP_ACK, 4096, 0, 0, 0x0146);
                     }
