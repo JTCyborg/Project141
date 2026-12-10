@@ -10,7 +10,7 @@ HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
 PORT = int(os.environ.get("PROJECT141_PORT", "8787"))
 
 def load_provider_config() -> dict[str, Any]:
-    """Load a user-editable provider profile; environment variables override it."""
+    """Load one legacy profile or a named set of provider profiles."""
     config_path = os.environ.get(
         "PROJECT141_PROVIDER_CONFIG",
         os.path.join(os.path.dirname(__file__), "provider.json"))
@@ -18,19 +18,39 @@ def load_provider_config() -> dict[str, Any]:
         with open(config_path, "r", encoding="utf-8") as stream:
             value = json.load(stream)
     except FileNotFoundError:
-        return {}
+        value = {}
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"cannot load provider config {config_path}: {exc}") from exc
     if not isinstance(value, dict):
         raise RuntimeError("provider config must be a JSON object")
-    api_type = value.get("api_type", "openai-compatible")
-    if api_type not in ("openai-compatible", "anthropic", "gemini"):
-        raise RuntimeError(
-            "unsupported api_type; use openai-compatible, anthropic, or gemini")
-    return value
+    if "profiles" not in value:
+        profiles = {"DEFAULT": value}
+        default_profile = "DEFAULT"
+    else:
+        profiles = value.get("profiles")
+        default_profile = value.get("default_profile", "DEFAULT")
+        if not isinstance(profiles, dict) or not profiles:
+            raise RuntimeError("provider profiles must be a non-empty object")
+        if not isinstance(default_profile, str) or default_profile not in profiles:
+            raise RuntimeError("default_profile must name a configured profile")
+    for profile_id, profile in profiles.items():
+        if (not isinstance(profile_id, str) or not profile_id or len(profile_id) > 32
+                or not isinstance(profile, dict)):
+            raise RuntimeError("provider profile ids and objects are invalid")
+        api_type = profile.get("api_type", "openai-compatible")
+        if api_type not in ("openai-compatible", "anthropic", "gemini"):
+            raise RuntimeError("unsupported api_type in profile " + profile_id)
+        if not isinstance(profile.get("base_url", ""), str):
+            raise RuntimeError("base_url must be a string in profile " + profile_id)
+        if "endpoint" in profile and not isinstance(profile["endpoint"], str):
+            raise RuntimeError("endpoint must be a string in profile " + profile_id)
+    return {"profiles": profiles, "default_profile": default_profile}
 
 
-_PROVIDER = load_provider_config()
+_PROVIDER_CONFIG = load_provider_config()
+_PROVIDER_PROFILES = _PROVIDER_CONFIG["profiles"]
+_DEFAULT_PROVIDER_ID = _PROVIDER_CONFIG["default_profile"]
+_PROVIDER = _PROVIDER_PROFILES[_DEFAULT_PROVIDER_ID]
 MODEL_API_TYPE = str(_PROVIDER.get("api_type", "openai-compatible"))
 _PROVIDER_BASE_URL = str(_PROVIDER.get(
     "base_url",
@@ -58,42 +78,70 @@ MODEL_ENDPOINT = os.environ.get(
 
 def call_model_provider(payload: dict[str, Any], timeout: int,
                         max_response_bytes: int) -> dict[str, Any]:
-    """Call a configured provider and normalize its response to OpenAI chat shape."""
-    api_type = MODEL_API_TYPE
+    """Call the selected named provider and normalize its response."""
+    request_data = dict(payload)
+    provider_id = request_data.pop("provider_id", _DEFAULT_PROVIDER_ID)
+    if not isinstance(provider_id, str) or provider_id not in _PROVIDER_PROFILES:
+        raise ApiError(400, "unknown_provider_profile:" + str(provider_id)[:32])
+    profile = _PROVIDER_PROFILES[provider_id]
+    if provider_id == _DEFAULT_PROVIDER_ID:
+        api_type, base_url = MODEL_API_TYPE, _PROVIDER_BASE_URL
+        endpoint_config, model_name, api_key = (
+            _PROVIDER_ENDPOINT, MODEL_NAME, MODEL_API_KEY)
+        configured_endpoint = MODEL_ENDPOINT
+    else:
+        api_type = str(profile.get("api_type", "openai-compatible"))
+        base_url = str(profile.get(
+            "base_url",
+            "https://api.anthropic.com" if api_type == "anthropic" else
+            "https://generativelanguage.googleapis.com" if api_type == "gemini" else
+            "http://ai-server:11434/v1")).rstrip("/")
+        endpoint_config = profile.get("endpoint")
+        model_name = str(profile.get("model", ""))
+        key_env = str(profile.get("api_key_env", ""))
+        api_key = os.environ.get(key_env, str(profile.get("api_key", ""))) if key_env else str(profile.get("api_key", ""))
+        if api_type == "anthropic":
+            default_endpoint = base_url + "/v1/messages"
+        elif api_type == "gemini":
+            default_endpoint = base_url + "/v1beta/models/{model}:generateContent"
+        else:
+            default_endpoint = base_url + "/chat/completions"
+        configured_endpoint = endpoint_config or default_endpoint
+    if not model_name:
+        raise ApiError(500, "provider_model_missing:" + provider_id)
+    request_data["model"] = model_name
     headers = {"Content-Type": "application/json"}
     request_payload: dict[str, Any]
-    endpoint = MODEL_ENDPOINT
+    endpoint = configured_endpoint
 
     if api_type == "openai-compatible":
-        if MODEL_API_KEY:
-            headers["Authorization"] = "Bearer " + MODEL_API_KEY
-        request_payload = payload
+        if api_key:
+            headers["Authorization"] = "Bearer " + api_key
+        request_payload = request_data
     elif api_type == "anthropic":
-        if MODEL_API_KEY:
-            headers["x-api-key"] = MODEL_API_KEY
-        headers["anthropic-version"] = str(_PROVIDER.get("anthropic_version", "2023-06-01"))
-        messages = payload.get("messages", [])
-        system_text = "\n\n".join(
+        if api_key:
+            headers["x-api-key"] = api_key
+        headers["anthropic-version"] = str(profile.get("anthropic_version", "2023-06-01"))
+        messages = request_data.get("messages", [])
+        system_text = "\\n\\n".join(
             str(item.get("content", "")) for item in messages
             if isinstance(item, dict) and item.get("role") == "system")
         request_payload = {
-            "model": payload.get("model", MODEL_NAME),
-            "max_tokens": payload.get("max_tokens", 4096),
+            "model": model_name,
+            "max_tokens": request_data.get("max_tokens", 4096),
             "messages": [
                 {"role": item.get("role"), "content": item.get("content", "")}
                 for item in messages
                 if isinstance(item, dict) and item.get("role") in ("user", "assistant")
             ],
-            "temperature": payload.get("temperature", 0.0),
+            "temperature": request_data.get("temperature", 0.0),
         }
         if system_text:
             request_payload["system"] = system_text
-        if _PROVIDER_ENDPOINT is None and "PROJECT141_MODEL_ENDPOINT" not in os.environ:
-            endpoint = MODEL_ENDPOINT
     elif api_type == "gemini":
-        if MODEL_API_KEY:
-            headers["x-goog-api-key"] = MODEL_API_KEY
-        messages = payload.get("messages", [])
+        if api_key:
+            headers["x-goog-api-key"] = api_key
+        messages = request_data.get("messages", [])
         system_parts = [
             {"text": str(item.get("content", ""))}
             for item in messages
@@ -112,14 +160,14 @@ def call_model_provider(payload: dict[str, Any], timeout: int,
         request_payload = {
             "contents": contents,
             "generationConfig": {
-                "temperature": payload.get("temperature", 0.0),
-                "maxOutputTokens": payload.get("max_tokens", 4096),
+                "temperature": request_data.get("temperature", 0.0),
+                "maxOutputTokens": request_data.get("max_tokens", 4096),
                 "responseMimeType": "application/json",
             },
         }
         if system_parts:
             request_payload["systemInstruction"] = {"parts": system_parts}
-        endpoint = MODEL_ENDPOINT.format(model=MODEL_NAME)
+        endpoint = endpoint.format(model=model_name)
     else:
         raise ApiError(500, "unsupported_model_provider")
 
@@ -152,6 +200,7 @@ def call_model_provider(payload: dict[str, Any], timeout: int,
                       if isinstance(part, dict))
     return {"choices": [{"message": {"content": content},
                          "finish_reason": candidates[0].get("finishReason")}]}
+
 SESSION_TTL = int(os.environ.get("PROJECT141_SESSION_TTL", "3600"))
 MAX_BODY = 1024 * 1024
 SESSIONS: dict[str, dict[str, Any]] = {}
