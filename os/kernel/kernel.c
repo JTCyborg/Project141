@@ -7,6 +7,7 @@
 #include "pci.h"
 #include "virtio_net.h"
 #include "virtio_blk.h"
+#include "ahci.h"
 #include "arp.h"
 #include "ipv4.h"
 #include "udp.h"
@@ -2585,6 +2586,43 @@ void _start(void) {
             serial_hex((uint64_t)(uint32_t)(-block_result));
             serial_write("\n");
         }
+    }
+
+    if (pci_info->has_ahci_controller) {
+        int ahci_result = ahci_init(&pci_info->first_ahci_controller);
+        if (ahci_result == 0) {
+            const struct ahci_controller_info *ahci = ahci_get_info();
+            serial_write("AHCI_READY version=");
+            serial_hex(ahci->version);
+            serial_write(" implemented_ports=");
+            serial_hex(ahci->implemented_ports);
+            serial_write(" detected_sata=");
+            serial_hex(ahci->detected_ports);
+            serial_write(" identified=");
+            serial_hex(ahci->identified_ports);
+            serial_write("\n");
+            for (uint32_t i = 0; i < AHCI_MAX_PORTS; ++i) {
+                const struct ahci_port_info *port = &ahci->ports[i];
+                if (!port->present) continue;
+                serial_write("AHCI_PORT port=");
+                serial_hex(port->port_number);
+                serial_write(" identified=");
+                serial_hex(port->identified);
+                serial_write(" sectors=");
+                serial_hex(port->capacity_sectors);
+                serial_write(" model=");
+                serial_write(port->model);
+                serial_write(" serial=");
+                serial_write(port->serial);
+                serial_write("\n");
+            }
+        } else {
+            serial_write("AHCI_INIT_FAILED code=");
+            serial_hex((uint64_t)(uint32_t)(-ahci_result));
+            serial_write("\n");
+        }
+    } else {
+        serial_write("AHCI_NOT_FOUND\n");
     }
 
     if (pci_info->has_virtio_network) {
