@@ -39,7 +39,7 @@ COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
   -mno-red-zone -mcmodel=kernel -mgeneral-regs-only \
   -mno-mmx -mno-sse -mno-sse2 \
-  -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform")
+  -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform" -I"$ROOT/os/net")
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/kernel/kernel.c" -o "$BUILD_DIR/obj/kernel.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/pmm.c" -o "$BUILD_DIR/obj/pmm.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/vmm.c" -o "$BUILD_DIR/obj/vmm.o"
