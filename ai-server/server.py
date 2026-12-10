@@ -176,7 +176,7 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
     # The audit design is a fixed architecture decision, not an open-ended
     # model-generation task. Keep its acceptance contract deterministic so a
     # malformed model response cannot stop the native agent at this step.
-    if step["kind"] == "design" and "audit" in step["description"].casefold():
+    if step["kind"] == "design" and "audit trail" in step["description"].casefold():
         return {
             "task_id": step["id"],
             "kind": step["kind"],
@@ -207,7 +207,7 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
         }
     # This task is fully specified by the deterministic plan contract. Do not
     # ask a small model to reconstruct a prior design that is not in its context.
-    if step["kind"] == "write_source_proposal" and "audit" in step["description"].casefold():
+    if step["kind"] == "write_source_proposal" and "audit trail" in step["description"].casefold():
         return {
             "task_id": step["id"],
             "kind": step["kind"],
