@@ -810,10 +810,7 @@ static void network_poll(void) {
             serial_write("ICMP_ECHO_REPLY_RX address=");
             serial_ipv4(source_ip);
             serial_write("\n");
-        }
-    }
-
-    if (protocol == 17) {
+        } else if (protocol == 17) {
         uint16_t source_port, destination_port, udp_payload_length;
         const uint8_t *udp_payload;
         if (network_udp_process(source_ip, destination_ip, ip_payload,
@@ -828,7 +825,8 @@ static void network_poll(void) {
             serial_hex(udp_payload_length);
             serial_write(" server=");
             serial_ipv4(source_ip);
-            serial_write("\\n");
+            serial_write("\n");
+        }
         }
     }
     if (network_rx_packets <= 16) {
