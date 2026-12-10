@@ -2395,7 +2395,17 @@ static void ai_provider_confirm(const char *input_method) {
     }
     ai_provider_selection_active = 0;
     fb_progress(1, "OLLAMA SELECTED - WAITING FOR MODEL CATALOG", rgb(95, 210, 160));
-    fb_progress(2, "CONNECTING TO LOCAL SERVER 192.168.1.133:11434", rgb(170, 205, 238));
+    char endpoint_line[160];
+    uint32_t endpoint_used = 0u;
+    endpoint_line[0] = 0;
+    fb_append_text(endpoint_line, sizeof(endpoint_line), &endpoint_used,
+                   "CONNECTING TO OLLAMA ");
+    fb_append_text(endpoint_line, sizeof(endpoint_line), &endpoint_used,
+                   ai_connections[P141_AI_OLLAMA].host);
+    fb_append_text(endpoint_line, sizeof(endpoint_line), &endpoint_used, ":");
+    fb_append_u32(endpoint_line, sizeof(endpoint_line), &endpoint_used,
+                  ollama_server_port);
+    fb_progress(2, endpoint_line, rgb(170, 205, 238));
     serial_write("OLLAMA_PROVIDER_ACTIVATED\n");
     if (router_mac_ready && network_config.configured) {
         ai_tcp_stage = 0;
