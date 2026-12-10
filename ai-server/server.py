@@ -50,13 +50,21 @@ def validate_plan(plan: Any) -> dict[str, Any]:
             raise ApiError(502, "invalid_plan_step")
         sid, kind = step.get("id"), step.get("kind")
         desc, inputs = step.get("description"), step.get("inputs", {})
-        # Small local models commonly emit numeric IDs even when the schema
-        # asks for strings. Normalize safe integer IDs instead of rejecting
-        # an otherwise usable plan; booleans are deliberately excluded.
+        # Small local models often emit numeric or repeated numeric IDs.
+        # Canonicalize numeric IDs by position so every step remains addressable.
+        # Booleans are deliberately excluded because bool is an int subclass.
         if isinstance(sid, int) and not isinstance(sid, bool):
-            sid = str(sid)
-        if not isinstance(sid, str) or not sid.strip() or len(sid) > 64 or sid in seen:
-            raise ApiError(502, "invalid_or_duplicate_step_id")
+            sid = "step-" + str(len(result) + 1)
+        if not isinstance(sid, str) or not sid.strip() or len(sid) > 64:
+            raise ApiError(502, "invalid_step_id")
+        if sid in seen:
+            # Preserve the first occurrence; give later repeated IDs a stable,
+            # deterministic identifier rather than rejecting the whole plan.
+            base = sid
+            suffix = 2
+            while sid in seen:
+                sid = base + "-" + str(suffix)
+                suffix += 1
         if kind not in ALLOWED:
             raise ApiError(502, "unsupported_step_kind")
         if not isinstance(desc, str) or len(desc) > 4000 or not isinstance(inputs, dict):
