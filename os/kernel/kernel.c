@@ -1844,7 +1844,7 @@ void _start(void) {
         !agent_workspace_load(
             (const uint8_t *)workspace_module_request.response->modules[0]->address,
             (uint32_t)workspace_module_request.response->modules[0]->size)) {
-        serial_write("AI_WORKSPACE_MODULE_INVALID_OR_MISSING\\n");
+        serial_write("AI_WORKSPACE_MODULE_INVALID_OR_MISSING\n");
     } else {
         serial_write("AI_WORKSPACE_MODULE_LOADED files=");
         serial_hex(agent_workspace_count());
@@ -1852,7 +1852,7 @@ void _start(void) {
         serial_hex(agent_workspace_total_size());
         serial_write(" module_bytes=");
         serial_hex(workspace_module_request.response->modules[0]->size);
-        serial_write("\\n");
+        serial_write("\n");
         for (uint32_t workspace_i = 0;
              workspace_i < agent_workspace_count(); ++workspace_i) {
             const struct agent_workspace_file *workspace_file =
@@ -1861,7 +1861,7 @@ void _start(void) {
             serial_write(workspace_file->path);
             serial_write(" bytes=");
             serial_hex(workspace_file->size);
-            serial_write("\\n");
+            serial_write("\n");
         }
     }
 
