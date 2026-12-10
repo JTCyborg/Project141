@@ -1,101 +1,67 @@
 # Project141
 
-Project141 is an autonomous OS creation and deployment environment. A target PC
-boots from Project141 media, starts its built-in agent, connects to a separately
-hosted local AI model, and works with that model to design, write, build and test
-a complete operating system. The finished OS can then be installed on a selected
-disk only after explicit approval.
+Project141 is a bootable, independent development environment. Its native
+agent is intended to develop, build and test an operating system from inside
+Project141 itself. A separate machine may host an AI model; it provides
+inference only. It does not own the agent, workspace, task execution or disk
+operations.
 
-## Intended system
+## Current implementation
 
-1. Project141 bootstrap/loader starts on a blank computer through BIOS or UEFI.
-2. The built-in target agent inventories hardware, connects to the AI server,
-   exchanges tasks and artifacts, runs approved build/test operations and reports.
-3. The local AI server hosts the model and owns planning, source generation,
-   build orchestration, testing, artifact storage and session history.
-4. The OS is developed iteratively by the agent/model loop, tested in virtual
-   hardware and finally prepared for installation.
-5. The safe installer writes only to the exact disk selected and approved by
-   the user, with authorization bound to device identity and plan digest.
+- x86-64 Limine-based BIOS/UEFI boot harness.
+- Native kernel, framebuffer console, serial diagnostics and keyboard input.
+- VirtIO network device with DHCP and the kernel's Ethernet/IP/TCP path.
+- Direct HTTP connection from the kernel to Ollama at the configured server
+  endpoint. The current prototype requests `GET /api/tags` and parses the
+  available model names.
+- `MODEL N` selects a discovered model in RAM.
+- Native workspace, task queue and audit/journal components are present.
+- Build and QEMU launch scripts are provided for repeatable testing.
 
-The target PC does not need to host a large model. The AI server is a separate
-machine on the local network. The target initiates the connection.
+**Verified milestone:** QEMU successfully reached the Ollama HTTP API and
+loaded the model catalog. This does not yet verify a model inference request.
 
-## Current development status
+## Next implementation steps
 
-**First end-to-end protocol slice implemented; native boot integration is next.**
+1. Send `POST /api/chat` to the selected Ollama model using
+   `"stream": false`; parse `message.content`.
+2. Connect model responses to the native agent's task planner and workspace.
+3. Implement native, allow-listed build/test job execution and resumable state.
+4. Move server address, port and selected model into persistent Project141
+   configuration.
+5. Add reconnect/retry behavior and test the same path on physical hardware.
 
-- Runnable Python standard-library AI gateway in ai-server/server.py.
-- OpenAI-compatible model adapter configured through environment variables.
-- Temporary device sessions with random expiring credentials.
-- Agent endpoints for session creation, model-backed planning and result reports.
-- Host-side Python reference agent in agent/client.py.
-- Protocol v1 documentation and API tests.
-- Model-generated plans are validated proposals only. The gateway does not
-  execute commands, modify source files or write disks.
-- The existing Limine-based x86-64 kernel remains a boot-development harness.
-  It is not the final Project141-owned loader and is not the primary development
-  target for the next milestone.
+## AI server and development tools
 
-This prototype does not yet include a native freestanding agent, target-side
-network driver/stack, source workspace, autonomous code editing, build workers,
-signed artifact delivery or installer. Host-side API tests do not prove that the
-booted target can connect to the server.
+`ai-server/` and `agent/` contain the earlier Python API/reference
+implementation and host-side tests. They are development/reference tools;
+they are **not** required in the Project141 runtime network path. The booted
+kernel connects directly to the model server. No Windows/WSL agent or
+application-level gateway is part of the target architecture.
 
-## First integration test
+## Build and test
 
-Start the AI gateway on the machine hosting the local model:
+On Windows with WSL2 installed, run:
 
-    export PROJECT141_BIND=0.0.0.0
-    export PROJECT141_PORT=8787
-    export PROJECT141_MODEL_ENDPOINT=http://127.0.0.1:1234/v1/chat/completions
-    export PROJECT141_MODEL_NAME=your-model-name
-    python3 ai-server/server.py
+1. `Update-Project141.bat`
+2. `Build-Project141.bat`
+3. `Run-Project141-QEMU-Serial.bat`
 
-Then run the reference agent from the repository root:
+The QEMU script captures COM1 output in `serial.log`. Use the existing
+reverse-sync script to upload the log and synchronize the AI workspace.
 
-    python3 agent/client.py --server http://SERVER:8787 \
-      --goal "Plan the next safe, testable OS-development milestone"
+The hybrid BIOS/UEFI ISO and kernel ELF are written to `build/out/`.
+This is a virtual-machine development image. Do not install it onto a physical
+disk.
 
-See ai-server/README.md, agent/README.md and protocol/AGENT-API-v1.md.
+## Safety rules
 
-## Build the current boot harness
-
-Windows 10 / WSL2: run Build-Project141.bat. The hybrid BIOS/UEFI ISO and
-kernel ELF are written to build/out/. This remains a development boot image;
-do not install it onto a physical disk.
-
-Ubuntu / WSL2:
-
-    make
-    python3 -m unittest discover -s tests -p 'test_*.py'
-    bash tests/run-qemu-smoke.sh
-
-## Correct development roadmap
-
-1. AI connection (current): complete and test the agent-to-local-model API.
-2. Native bootstrap agent: implement protocol v1 client in the independent
-   boot environment; establish networking from QEMU and then physical hardware.
-3. Autonomous development loop: isolated source workspace, patch proposals,
-   deterministic build workers, test execution, failure feedback and resumable
-   sessions. The agent must modify the OS project, not merely chat.
-4. Project-owned boot environment: replace the temporary Limine bridge with a
-   maintained Project141 loader/runtime that boots BIOS and UEFI and starts
-   the agent independently of the OS being created.
-5. Artifact and recovery system: signed manifests, content-addressed artifacts,
-   verified download, rollback and recovery boot.
-6. OS creation: the agent develops kernel, drivers, storage, filesystem,
-   userland and services as a coherent OS, validating each increment in QEMU.
-7. Safe installation: inventory disks, preview exact changes, require
-   device-bound user authorization, write, verify and report.
-
-## Non-negotiable safety
-
-- Model output is untrusted data, never direct authority to execute commands.
-- No arbitrary remote shell endpoint.
-- No implicit disk selection, formatting or installation.
-- Physical-disk writes require explicit user confirmation bound to the exact
-  device identity and installation-plan digest.
-- Emulator tests do not establish physical-PC compatibility.
-- The development HTTP gateway must not be exposed to untrusted networks;
-  production requires TLS, device enrollment and durable audit/policy services.
+- Model output is untrusted input, never direct authority to execute commands.
+- The native agent owns task orchestration, workspace changes, builds, tests
+  and checkpoints.
+- The model server provides inference only.
+- No arbitrary remote shell.
+- Never format, overwrite or install to a disk without explicit approval for
+  the exact device and operation.
+- Preserve existing disks and user data during all tests.
+- QEMU success does not prove physical-hardware compatibility.
