@@ -45,6 +45,7 @@ AHCI_TEST_DISK="$LOG_DIR/ahci-storage-test.raw"
 truncate -s 16M "$VIRTIO_TEST_DISK"
 truncate -s 16M "$AHCI_TEST_DISK"
 printf 'P141_AHCI_LBA7_READ_TEST' | dd of="$AHCI_TEST_DISK" bs=1 seek=$((7 * 512)) conv=notrunc status=none
+printf 'P141_AHCI_WRITE_TEST_GUARD' | dd of="$AHCI_TEST_DISK" bs=1 seek=$((7 * 512 + 128)) conv=notrunc status=none
 run_case() {
     local name="$1"
     shift
@@ -88,6 +89,11 @@ run_case() {
     fi
     if ! grep -q "AHCI_LBA7_READ_OK bytes=0x200 marker=1" "$log"; then
         echo "$name: AHCI SATA sector read did not return the expected LBA 7 data" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "AHCI_LBA8_WRITE_READ_OK bytes=0x200" "$log"; then
+        echo "$name: AHCI SATA write/read verification failed on disposable test image" >&2
         cat "$log" >&2 || true
         return 1
     fi
@@ -151,7 +157,7 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
-    grep -E 'VIRTIO_BLOCK_READY|VIRTIO_BLOCK_LBA0_READ_OK|AHCI_READY|AHCI_PORT|AHCI_LBA7_READ_OK' "$log" || true
+    grep -E 'VIRTIO_BLOCK_READY|VIRTIO_BLOCK_LBA0_READ_OK|AHCI_READY|AHCI_PORT|AHCI_LBA7_READ_OK|AHCI_LBA8_WRITE_READ_OK' "$log" || true
     echo "$name: PASS"
 }
 
