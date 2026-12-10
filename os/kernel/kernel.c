@@ -8,6 +8,7 @@
 #include "virtio_net.h"
 #include "virtio_blk.h"
 #include "ahci.h"
+#include "disk_inventory.h"
 #include "arp.h"
 #include "ipv4.h"
 #include "udp.h"
@@ -61,6 +62,41 @@ static void serial_hex(uint64_t value) {
     for (int shift = 60; shift >= 0; shift -= 4) {
         serial_putc(digits[(value >> shift) & 0xf]);
     }
+}
+
+static void serial_disk_inventory(const char *bus, uint32_t port,
+                                   const struct disk_inventory *inventory) {
+    serial_write("DISK_INVENTORY bus=");
+    serial_write(bus);
+    serial_write(" port=");
+    serial_hex(port);
+    serial_write(" layout=");
+    switch (inventory->layout) {
+        case DISK_LAYOUT_NO_PARTITIONS:
+            serial_write("no-partition-table-signature");
+            break;
+        case DISK_LAYOUT_MBR_PARTITIONED:
+            serial_write("mbr");
+            break;
+        case DISK_LAYOUT_GPT_HEADER_UNVERIFIED:
+            serial_write("gpt-header-unverified");
+            break;
+        case DISK_LAYOUT_GPT_PROTECTIVE_UNVERIFIED:
+            serial_write("gpt-protective-unverified");
+            break;
+        default:
+            serial_write("unknown");
+            break;
+    }
+    serial_write(" capacity_sectors=");
+    serial_hex(inventory->capacity_sectors);
+    serial_write(" mbr_entries=");
+    serial_hex(inventory->mbr_partition_count);
+    serial_write(" gpt_signature=");
+    serial_hex(inventory->gpt_signature_present);
+    serial_write(" gpt_structural=");
+    serial_hex(inventory->gpt_header_structural);
+    serial_write("\n");
 }
 
 static void serial_hex_byte(uint8_t value) {
@@ -2568,7 +2604,9 @@ void _start(void) {
             serial_hex(block->capacity_sectors);
             serial_write("\n");
             static uint8_t storage_probe[512];
+            static uint8_t storage_probe_lba1[512];
             int read_result = virtio_blk_read_sector(0, storage_probe);
+            int read_lba1_result = virtio_blk_read_sector(1, storage_probe_lba1);
             if (read_result == 0) {
                 uint32_t nonzero = 0;
                 for (uint32_t i = 0; i < sizeof(storage_probe); ++i)
@@ -2576,6 +2614,18 @@ void _start(void) {
                 serial_write("VIRTIO_BLOCK_LBA0_READ_OK bytes=0x200 nonzero=");
                 serial_hex(nonzero);
                 serial_write("\n");
+                if (read_lba1_result == 0) {
+                    struct disk_inventory inventory;
+                    if (disk_inventory_analyze(storage_probe, storage_probe_lba1,
+                                               block->capacity_sectors,
+                                               &inventory) == 0) {
+                        serial_disk_inventory("virtio-blk", 0u, &inventory);
+                    }
+                } else {
+                    serial_write("VIRTIO_BLOCK_LBA1_READ_FAILED code=");
+                    serial_hex((uint64_t)(uint32_t)(-read_lba1_result));
+                    serial_write("\n");
+                }
             } else {
                 serial_write("VIRTIO_BLOCK_LBA0_READ_FAILED code=");
                 serial_hex((uint64_t)(uint32_t)(-read_result));
@@ -2618,6 +2668,24 @@ void _start(void) {
                 serial_write("\n");
             }
             static uint8_t ahci_probe[512];
+            static uint8_t ahci_lba0[512];
+            static uint8_t ahci_lba1[512];
+            int ahci_lba0_result = ahci_read_sector(0u, 0u, ahci_lba0);
+            int ahci_lba1_result = ahci_read_sector(0u, 1u, ahci_lba1);
+            if (ahci_lba0_result == 0 && ahci_lba1_result == 0) {
+                struct disk_inventory inventory;
+                if (disk_inventory_analyze(ahci_lba0, ahci_lba1,
+                                           ahci->ports[0].capacity_sectors,
+                                           &inventory) == 0) {
+                    serial_disk_inventory("ahci", 0u, &inventory);
+                }
+            } else {
+                serial_write("AHCI_DISK_INVENTORY_READ_FAILED lba0=");
+                serial_hex((uint64_t)(uint32_t)(-ahci_lba0_result));
+                serial_write(" lba1=");
+                serial_hex((uint64_t)(uint32_t)(-ahci_lba1_result));
+                serial_write("\n");
+            }
             int ahci_read_result = ahci_read_sector(0u, 7u, ahci_probe);
             static const char ahci_expected[] = "P141_AHCI_LBA7_READ_TEST";
 #if defined(P141_ENABLE_AHCI_WRITE_TEST)
