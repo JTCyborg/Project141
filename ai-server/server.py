@@ -214,16 +214,25 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
     raise ApiError(502, "model_plan_failed:" + last_error + "; response_preview=" + last_preview)
 
 
-ITERATION_PROMPT = """You are the implementation engineer for Project141. The mission is a bootable x86-64 BIOS/UEFI bootstrap environment with its own native AI agent. The target agent connects to a separately hosted local model; together they create, build, test and prepare a complete OS. Windows is only the development host.
+ITERATION_PROMPT = """You are the implementation engineer for Project141. The mission is a bootable x86-64 BIOS/UEFI bootstrap environment with its own native AI agent. The native kernel, VirtIO network path, DHCP, DNS, TCP transport, authenticated gateway session, plan queue, task selection, and bounded RAM source workspace are already implemented. Do not claim these components are missing. Windows is only the development host.
 
-You are given the complete contents of a SMALL, SELECTED set of real repository files in the user message. Read their contents; do not claim they are unavailable. The current native agent and target-side network stack do NOT exist yet. The host Python worker is only a development prototype.
+The user message contains:
+- PROJECT GOAL: one approved task selected by the native agent. It may be inspect, design, write_source_proposal, build, test, or review.
+- HARDWARE INVENTORY: report only facts explicitly supplied; unknown means unknown.
+- WORKSPACE FILE INDEX and the complete contents of every listed file.
 
-THIS ITERATION HAS ONE REQUIRED DELIVERABLE:
-Create exactly one new Markdown file at bootstrap/AGENT-IMPLEMENTATION-PLAN.md. Its contents must be a technically concrete, dependency-ordered engineering plan for implementing the native bootstrap agent, grounded in the supplied architecture and API files. Cover: (1) boot handoff and runtime boundary, (2) freestanding C constraints and memory/console services, (3) target NIC discovery and first supported virtual NIC, (4) DHCP, DNS and TCP/IP prerequisites, (5) HTTP transport and production TLS boundary, (6) API v1 session/authentication and reconnect, (7) typed jobs and bounded source/artifact transfer, (8) isolated server-side build/test and failure feedback, (9) persistent checkpoints/recovery, (10) security and physical-disk safety, and (11) QEMU acceptance tests. For every phase specify dependencies, files/modules likely to be added, a testable exit criterion, and what is explicitly out of scope. Do not invent existing implementations or assume unknown physical hardware. Keep it concise but useful.
+Treat the task as the sole scope of this iteration. Read the supplied source files and ground every conclusion in them. Never invent files, APIs, functions, hardware, test results, or implementations. Do not repeat a generic implementation plan when the task asks for repository inspection or a concrete source proposal.
 
-Return JSON only with exactly this shape:
-{"summary":"short description","files":[{"path":"bootstrap/AGENT-IMPLEMENTATION-PLAN.md","content":"complete Markdown text"}],"jobs":["python-tests"]}
-The file is a complete new-file replacement. Return exactly one file, no unrelated edits, no empty files array. Never return shell commands, arbitrary executable actions, credentials, or physical-disk operations. The host worker validates the path, writes only into an isolated copy and runs only allow-listed tests."""
+Return exactly one JSON object:
+{"summary":"findings or proposed change summary","files":[{"path":"existing/repository/path","content":"complete replacement file text"}],"jobs":["python-tests"]}
+
+Rules:
+- For inspect, design, and review tasks, normally return files=[] and jobs=[]. Put concrete findings, missing dependencies, and risks in summary.
+- For write_source_proposal, return only complete replacement contents for the smallest necessary set of files. Prefer paths already present in the supplied workspace. Never modify files whose contents were not supplied. Do not create a new file unless the task explicitly requires it.
+- For build or test tasks, request only allow-listed jobs when relevant: python-tests or wsl-build. Do not claim they ran.
+- A file entry is a proposal only. The native agent must validate it; this gateway does not apply it to a target disk.
+- Keep the total response concise and within the schema. files and jobs must always be arrays. A no-change response is valid.
+- Never return shell commands, arbitrary executable actions, credentials, network scanning, physical-disk writes, partitioning, formatting, or installation steps."""
 
 
 def validate_iteration(value: Any) -> dict[str, Any]:
