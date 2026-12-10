@@ -81,6 +81,22 @@ static int write_super(struct p141_journal *j, uint32_t slot,
     return 0;
 }
 
+static int validate_record(const uint8_t *b, uint64_t sequence,
+                           struct p141_journal_record *record) {
+    if (!equal_bytes(b,P141_JOURNAL_RECORD_MAGIC,8u) ||
+        get32(b+28)!=p141_journal_crc32(b,28u)) return 0;
+    uint32_t length=get32(b+12);
+    if (length>P141_JOURNAL_MAX_PAYLOAD || get64(b+16)!=sequence ||
+        get32(b+24)!=p141_journal_crc32(b+RECORD_HEADER_SIZE,length))
+        return 0;
+    if (record) {
+        record->type=get32(b+8);
+        record->payload_length=length;
+        record->sequence=sequence;
+    }
+    return 1;
+}
+
 int p141_journal_mount(struct p141_journal *j,
                        const struct p141_block_device *d,
                        uint64_t start, uint64_t count) {
@@ -96,10 +112,22 @@ int p141_journal_mount(struct p141_journal *j,
     else if (va) { chosen=a; slot=SUPERBLOCK_A; }
     else { chosen=b; slot=SUPERBLOCK_B; }
     uint64_t next=get64(chosen+48);
-    if (next<JOURNAL_DATA_START || next>count) return -3;
+    uint64_t next_sequence=get64(chosen+40);
+    if (next<JOURNAL_DATA_START || next>count ||
+        next_sequence<1u || next_sequence-1u!=next-JOURNAL_DATA_START)
+        return -3;
     j->device=*d; j->start_lba=start; j->sector_count=count;
-    j->generation=get64(chosen+32); j->next_sequence=get64(chosen+40);
-    j->next_sector=next; j->active_superblock=slot; j->mounted=1u;
+    j->generation=get64(chosen+32); j->next_sequence=next_sequence;
+    j->next_sector=next; j->active_superblock=slot;
+    uint8_t record_sector[512];
+    uint64_t expected_sequence=1u;
+    for (uint64_t sector=JOURNAL_DATA_START; sector<next; ++sector) {
+        if (d->read(d->context,start+sector,record_sector)!=0 ||
+            !validate_record(record_sector,expected_sequence,0)) return -4;
+        ++expected_sequence;
+    }
+    j->record_count=expected_sequence-1u;
+    j->mounted=1u;
     return 0;
 }
 
@@ -110,7 +138,8 @@ int p141_journal_format(struct p141_journal *j,
     zero_bytes((uint8_t *)j,(uint32_t)sizeof(*j));
     j->device=*d; j->start_lba=start; j->sector_count=count;
     j->generation=1u; j->next_sequence=1u;
-    j->next_sector=JOURNAL_DATA_START; j->active_superblock=SUPERBLOCK_A;
+    j->next_sector=JOURNAL_DATA_START; j->record_count=0u;
+    j->active_superblock=SUPERBLOCK_A;
     if (write_super(j,SUPERBLOCK_A,1u,1u,JOURNAL_DATA_START)!=0) return -2;
     if (write_super(j,SUPERBLOCK_B,0u,1u,JOURNAL_DATA_START)!=0) return -3;
     j->mounted=1u;
@@ -142,5 +171,22 @@ int p141_journal_append(struct p141_journal *j,
     j->active_superblock=next_slot; j->generation=next_generation;
     if (sequence_out) *sequence_out=j->next_sequence;
     ++j->next_sequence; j->next_sector=next_sector;
+    ++j->record_count;
+    return 0;
+}
+
+int p141_journal_read(struct p141_journal *j, uint64_t index,
+                      struct p141_journal_record *record,
+                      void *payload, uint32_t capacity) {
+    if (!j || !j->mounted || !record || index>=j->record_count) return -1;
+    uint8_t b[512];
+    uint64_t sequence=index+1u;
+    uint64_t lba=j->start_lba+JOURNAL_DATA_START+index;
+    if (j->device.read(j->device.context,lba,b)!=0 ||
+        !validate_record(b,sequence,record)) return -2;
+    if (record->payload_length>capacity ||
+        (record->payload_length && !payload)) return -3;
+    if (record->payload_length)
+        copy_bytes((uint8_t *)payload,b+RECORD_HEADER_SIZE,record->payload_length);
     return 0;
 }
