@@ -48,15 +48,31 @@ Example Gemini profile:
       "api_key_env": "GEMINI_API_KEY"
     }
 
+For several selectable providers, copy `provider-profiles.example.json`
+to `provider.json` and edit the profiles. The profile IDs are the names sent
+by the native console; the supplied example uses `OPENAI`, `ANTHROPIC` and
+`GEMINI`. Set `default_profile` to the profile used at startup. API keys stay
+in environment variables named by each profile's `api_key_env` field.
+
+In the running Project141 framebuffer console, enter `AI PROVIDER` to see the
+current selection, or use `AI PROVIDER DEFAULT`, `AI PROVIDER OPENAI`,
+`AI PROVIDER ANTHROPIC` or `AI PROVIDER GEMINI`. The selection is held in
+kernel RAM and is attached to subsequent plan/task/iteration requests. It is
+not yet persisted across reboot; the gateway profile file is the persistent
+configuration. The initial plan may already have been requested during boot,
+so select the provider as early as possible after the console appears.
+
 For a compatible custom endpoint, set `endpoint` explicitly. Anthropic profiles
 may set `anthropic_version` (default `2023-06-01`). The legacy
 `PROJECT141_MODEL_ENDPOINT`, `PROJECT141_MODEL_NAME` and
-`PROJECT141_MODEL_API_KEY` environment overrides remain supported.
+`PROJECT141_MODEL_API_KEY` environment overrides remain supported for the
+default profile.
 
-This is the gateway-side provider adapter. It does not yet provide a native
-boot-screen settings editor or direct provider transport from the freestanding
-kernel; those require persistent configuration storage and production TLS in
-the bootstrap environment. Proprietary APIs not listed above need a dedicated
+This provides selectable gateway-side provider adapters, not direct provider
+transport from the freestanding kernel. The kernel still communicates with
+the Project141 gateway over its current plain HTTP transport; production use
+requires native TLS with certificate validation, secure credential handling
+and authenticated gateway configuration. Proprietary APIs need a dedicated
 adapter rather than being assumed compatible.
 
 ## Start the gateway
