@@ -2057,7 +2057,7 @@ static int ollama_accept_task_result(void) {
             ai_http_entity, sizeof(ai_http_entity), &entity_length)) {
         serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=http-entity-decode-failed response_bytes=");
         serial_u32(ai_http_response_length);
-        serial_write("\\n");
+        serial_write("\n");
         return 0;
     }
     if (!network_json_get_string(ai_http_entity, entity_length, "content",
@@ -2070,7 +2070,7 @@ static int ollama_accept_task_result(void) {
         serial_u32(entity_length);
         serial_write(" content_capacity=");
         serial_u32(sizeof(result) - 1u);
-        serial_write("\\n");
+        serial_write("\n");
         return 0;
     }
     uint32_t length = 0;
@@ -2087,7 +2087,7 @@ static int ollama_accept_task_result(void) {
         serial_u32(agent_workspace_total_size());
         serial_write(" workspace_files=");
         serial_u32(agent_workspace_count());
-        serial_write("\\n");
+        serial_write("\n");
         return 0;
     }
     serial_write("AI_NATIVE_TASK_RESULT_STORED id=");
@@ -2132,7 +2132,7 @@ static void ollama_run_native_dispatcher(void) {
                 serial_u32(agent_workspace_count());
                 serial_write(" workspace_bytes=");
                 serial_u32(agent_workspace_total_size());
-                serial_write("\\n");
+                serial_write("\n");
                 serial_agent_progress("NATIVE_INSPECTION_DONE");
                 continue;
             }
@@ -2990,7 +2990,7 @@ static void network_poll(void) {
                                     if (findings != 0u) {
                                         serial_write("\\nAI_AUDIT_SOURCE_FINDINGS_RECORDED=");
                                         serial_hex(findings);
-                                        serial_write("\\n");
+                                        serial_write("\n");
                                     }
                                 }
                                 if (ai_iteration_file_count != 0) {
