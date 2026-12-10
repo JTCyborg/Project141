@@ -85,6 +85,43 @@ def validate_plan(plan: Any) -> dict[str, Any]:
             raise ApiError(502, "invalid_step_fields")
         seen.add(sid)
         result.append({"id": sid, "kind": kind, "description": desc, "inputs": inputs})
+
+    # The required audit-trail workflow has three distinct phases:
+    # inspect evidence, design the format, then propose concrete native source.
+    # Small local models sometimes stop after the first two; add the proposal
+    # phase deterministically so a successful design cannot terminate the plan.
+    has_network_inspection = any(
+        step["kind"] == "inspect" and
+        all(path in step["description"] for path in
+            ("os/net/tcp.h", "os/net/tcp.c", "os/platform/virtio_net.h", "os/platform/pci.h"))
+        for step in result
+    )
+    has_audit_design = any(
+        step["kind"] == "design" and
+        "audit trail" in step["description"].casefold()
+        for step in result
+    )
+    has_source_proposal = any(step["kind"] == "write_source_proposal" for step in result)
+    if has_network_inspection and has_audit_design and not has_source_proposal:
+        sid = "step-" + str(len(result) + 1)
+        while sid in seen:
+            sid += "-proposal"
+        result.append({
+            "id": sid,
+            "kind": "write_source_proposal",
+            "description": (
+                "Implement the approved RAM-only append-only audit-trail design as "
+                "bounded native source proposals under os/agent/. Use only source "
+                "interfaces and workspace files actually supplied to the task. "
+                "Include bounded record encoding, validation, and recovery behavior; "
+                "do not add physical-disk persistence or claim runtime verification."
+            ),
+            "inputs": {
+                "depends_on": [step["id"] for step in result if step["kind"] == "design"],
+                "proposal_only": True,
+                "physical_disk_writes": False
+            }
+        })
     return {"summary": summary, "steps": result}
 
 
