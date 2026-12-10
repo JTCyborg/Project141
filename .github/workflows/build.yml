@@ -37,6 +37,8 @@ jobs:
         run: python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py tests/test_agent_api.py
 
       - name: Build x86-64 kernel and hybrid boot ISO
+        env:
+          PROJECT141_ENABLE_AHCI_WRITE_TEST: "1"
         run: make
 
       - name: Verify kernel ELF
@@ -46,6 +48,8 @@ jobs:
           readelf -l build/out/kernel.elf
 
       - name: Boot test under legacy BIOS and UEFI
+        env:
+          PROJECT141_ENABLE_AHCI_WRITE_TEST: "1"
         run: bash tests/run-qemu-smoke.sh
 
       - name: Upload boot artifacts and serial logs
