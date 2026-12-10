@@ -41,12 +41,23 @@ COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
   -mno-red-zone -mcmodel=kernel -mgeneral-regs-only \
   -mno-mmx -mno-sse -mno-sse2 \
-  -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform" -I"$ROOT/os/net" -I"$ROOT/os/agent")
+  -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform" -I"$ROOT/os/net" -I"$ROOT/os/agent" -I"$ROOT/os/storage")
 KERNEL_TEST_CFLAGS=()
 case "${PROJECT141_ENABLE_AHCI_WRITE_TEST:-0}" in
   0) ;;
   1) KERNEL_TEST_CFLAGS+=(-DP141_ENABLE_AHCI_WRITE_TEST=1) ;;
   *) echo "PROJECT141_ENABLE_AHCI_WRITE_TEST must be 0 or 1" >&2; exit 1 ;;
+esac
+case "${PROJECT141_ENABLE_STORAGE_JOURNAL_TEST:-0}" in
+  0) ;;
+  1)
+    if [[ "${PROJECT141_ENABLE_AHCI_WRITE_TEST:-0}" != "1" ]]; then
+      echo "Storage journal QEMU test requires PROJECT141_ENABLE_AHCI_WRITE_TEST=1" >&2
+      exit 1
+    fi
+    KERNEL_TEST_CFLAGS+=(-DP141_ENABLE_STORAGE_JOURNAL_TEST=1)
+    ;;
+  *) echo "PROJECT141_ENABLE_STORAGE_JOURNAL_TEST must be 0 or 1" >&2; exit 1 ;;
 esac
 clang "${COMMON_CFLAGS[@]}" "${KERNEL_TEST_CFLAGS[@]}" -c "$ROOT/os/kernel/kernel.c" -o "$BUILD_DIR/obj/kernel.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/agent/agent.c" -o "$BUILD_DIR/obj/agent.o"
