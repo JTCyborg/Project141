@@ -6,6 +6,7 @@
 #include "acpi.h"
 #include "pci.h"
 #include "virtio_net.h"
+#include "virtio_blk.h"
 #include "arp.h"
 #include "ipv4.h"
 #include "udp.h"
@@ -2551,6 +2552,39 @@ void _start(void) {
         serial_write("\n");
     } else {
         serial_write("VIRTIO_NET_NOT_FOUND\n");
+    }
+
+    if (pci_info->has_virtio_block) {
+        int block_result = virtio_blk_init(&pci_info->first_virtio_block,
+                                           hhdm_request.response->offset);
+        if (block_result == 0) {
+            const struct virtio_blk_info *block = virtio_blk_get_info();
+            serial_write("VIRTIO_BLOCK_READY IO_BASE=");
+            serial_hex(block->io_base);
+            serial_write(" QUEUE=");
+            serial_hex(block->queue_size);
+            serial_write(" CAPACITY_SECTORS=");
+            serial_hex(block->capacity_sectors);
+            serial_write("\n");
+            static uint8_t storage_probe[512];
+            int read_result = virtio_blk_read_sector(0, storage_probe);
+            if (read_result == 0) {
+                uint32_t nonzero = 0;
+                for (uint32_t i = 0; i < sizeof(storage_probe); ++i)
+                    if (storage_probe[i] != 0) ++nonzero;
+                serial_write("VIRTIO_BLOCK_LBA0_READ_OK bytes=0x200 nonzero=");
+                serial_hex(nonzero);
+                serial_write("\n");
+            } else {
+                serial_write("VIRTIO_BLOCK_LBA0_READ_FAILED code=");
+                serial_hex((uint64_t)(uint32_t)(-read_result));
+                serial_write("\n");
+            }
+        } else {
+            serial_write("VIRTIO_BLOCK_INIT_FAILED code=");
+            serial_hex((uint64_t)(uint32_t)(-block_result));
+            serial_write("\n");
+        }
     }
 
     if (pci_info->has_virtio_network) {
