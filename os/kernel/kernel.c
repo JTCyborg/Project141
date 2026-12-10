@@ -415,7 +415,8 @@ static void console_message(const char *message) {
 /* Persistent boot/network progress visible in the QEMU framebuffer. */
 static void fb_progress(uint32_t row, const char *message, uint32_t color) {
     if (!framebuffer_active) return;
-    uint64_t y = (260u + (uint64_t)row * 20u) * fb.scale;
+    /* Compact rows keep all plan steps visible on high-resolution displays. */
+    uint64_t y = (160u + (uint64_t)row * 12u) * fb.scale;
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
     fb_fill(24u * fb.scale, y - 3u * fb.scale,
             fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
@@ -580,6 +581,12 @@ static uint8_t ai_plan_received;
 static char ai_session_id[64];
 static char ai_session_token[96];
 static char ai_plan_summary[192];
+struct ai_plan_step {
+    char id[32];
+    char kind[32];
+    char description[128];
+};
+static struct ai_plan_step ai_plan_steps[12];
 static uint32_t ai_plan_step_count;
 static uint8_t ai_tcp_stage;
 static uint16_t ai_tcp_local_port = 49152;
@@ -873,33 +880,113 @@ static int network_http_response_complete(const char *response,
 }
 
 
+static void network_json_skip_space(const char *json, uint32_t length,
+                                      uint32_t *position) {
+    while (*position < length &&
+           (json[*position] == ' ' || json[*position] == '\t' ||
+            json[*position] == '\r' || json[*position] == '\n'))
+        ++*position;
+}
+
+/* Return the exclusive end of a JSON object or array, respecting quoted text. */
+static uint32_t network_json_compound_end(const char *json, uint32_t length,
+                                          uint32_t start) {
+    if (start >= length || (json[start] != '{' && json[start] != '['))
+        return 0;
+    char stack[32];
+    uint32_t depth = 0;
+    uint8_t in_string = 0, escaped = 0;
+    for (uint32_t i = start; i < length; ++i) {
+        char ch = json[i];
+        if (in_string) {
+            if (escaped) escaped = 0;
+            else if (ch == '\\') escaped = 1;
+            else if (ch == '"') in_string = 0;
+            continue;
+        }
+        if (ch == '"') { in_string = 1; continue; }
+        if (ch == '{' || ch == '[') {
+            if (depth >= sizeof(stack)) return 0;
+            stack[depth++] = ch;
+        } else if (ch == '}' || ch == ']') {
+            if (depth == 0) return 0;
+            char expected = ch == '}' ? '{' : '[';
+            if (stack[depth - 1u] != expected) return 0;
+            if (--depth == 0) return i + 1u;
+        }
+    }
+    return 0;
+}
+
+static int network_json_find_array(const char *json, uint32_t length,
+                                   const char *key, uint32_t *array_start,
+                                   uint32_t *array_end) {
+    uint16_t key_length = 0;
+    while (key[key_length] != 0) ++key_length;
+    for (uint32_t i = 0; i + key_length + 1u < length; ++i) {
+        if (json[i] != '"') continue;
+        uint16_t j = 0;
+        while (j < key_length && json[i + 1u + j] == key[j]) ++j;
+        if (j != key_length || json[i + key_length + 1u] != '"') continue;
+        uint32_t p = i + key_length + 2u;
+        network_json_skip_space(json, length, &p);
+        if (p >= length || json[p++] != ':') continue;
+        network_json_skip_space(json, length, &p);
+        if (p >= length || json[p] != '[') continue;
+        uint32_t finish = network_json_compound_end(json, length, p);
+        if (finish == 0) return 0;
+        *array_start = p;
+        *array_end = finish;
+        return 1;
+    }
+    return 0;
+}
+
 static int network_json_get_string(const char *json, uint32_t length,
                                    const char *key, char *out,
                                    uint16_t capacity) {
     uint16_t key_length = 0;
     while (key[key_length] != 0) ++key_length;
     if (key_length == 0 || capacity < 2) return 0;
-    for (uint32_t i = 0; i < length; ++i) {
+    for (uint32_t i = 0; i + key_length + 1u < length; ++i) {
         if (json[i] != '"') continue;
         uint16_t j = 0;
-        while (j < key_length && i + 1u + j < length &&
-               json[i + 1u + j] == key[j]) ++j;
-        if (j != key_length || i + 1u + j >= length ||
-            json[i + 1u + j] != '"') continue;
-        uint32_t p = i + 2u + key_length;
-        while (p < length && (json[p] == ' ' || json[p] == '\t' ||
-                              json[p] == '\r' || json[p] == '\n')) ++p;
+        while (j < key_length && json[i + 1u + j] == key[j]) ++j;
+        if (j != key_length || json[i + key_length + 1u] != '"') continue;
+        uint32_t p = i + key_length + 2u;
+        network_json_skip_space(json, length, &p);
         if (p >= length || json[p++] != ':') continue;
-        while (p < length && (json[p] == ' ' || json[p] == '\t' ||
-                              json[p] == '\r' || json[p] == '\n')) ++p;
+        network_json_skip_space(json, length, &p);
         if (p >= length || json[p++] != '"') continue;
         uint16_t n = 0;
         while (p < length && json[p] != '"') {
-            if (json[p] == '\\' || (uint8_t)json[p] < 0x20) return 0;
-            /* Keep a bounded, NUL-terminated preview but consume the entire
-             * JSON string. Long summaries must not make a valid plan fail. */
-            if (n + 1u < capacity) out[n++] = json[p];
-            ++p;
+            uint8_t value = (uint8_t)json[p++];
+            if (value == '\\') {
+                if (p >= length) return 0;
+                char escaped = json[p++];
+                if (escaped == '"' || escaped == '\\' || escaped == '/')
+                    value = (uint8_t)escaped;
+                else if (escaped == 'n') value = '\n';
+                else if (escaped == 'r') value = '\r';
+                else if (escaped == 't') value = '\t';
+                else if (escaped == 'b') value = '\b';
+                else if (escaped == 'f') value = '\f';
+                else if (escaped == 'u') {
+                    if (p + 4u > length) return 0;
+                    uint16_t code = 0;
+                    for (uint32_t k = 0; k < 4; ++k) {
+                        char h = json[p++];
+                        uint8_t digit;
+                        if (h >= '0' && h <= '9') digit = (uint8_t)(h - '0');
+                        else if (h >= 'a' && h <= 'f') digit = (uint8_t)(h - 'a' + 10);
+                        else if (h >= 'A' && h <= 'F') digit = (uint8_t)(h - 'A' + 10);
+                        else return 0;
+                        code = (uint16_t)((code << 4) | digit);
+                    }
+                    value = code <= 0x7fu ? (uint8_t)code : (uint8_t)'?';
+                } else return 0;
+            } else if (value < 0x20u) return 0;
+            if (n + 1u < capacity) out[n++] = (char)value;
         }
         if (p >= length || json[p] != '"' || n == 0) return 0;
         out[n] = 0;
@@ -908,33 +995,37 @@ static int network_json_get_string(const char *json, uint32_t length,
     return 0;
 }
 
-static uint32_t network_json_count_key_after(const char *json,
-                                                   uint32_t length,
-                                                   const char *start_key,
-                                                   const char *key) {
-    uint32_t start = 0;
-    uint16_t start_len = 0;
-    while (start_key[start_len] != 0) ++start_len;
-    for (uint32_t i = 0; i + start_len + 2u <= length; ++i) {
-        if (json[i] != '"') continue;
-        uint16_t j = 0;
-        while (j < start_len && json[i + 1u + j] == start_key[j]) ++j;
-        if (j == start_len && json[i + start_len + 1u] == '"') {
-            start = i + start_len + 2u;
-            break;
-        }
+/* Parse bounded, top-level step objects from the plan's steps array. */
+static int network_json_parse_plan_steps(const char *json, uint32_t length,
+                                         struct ai_plan_step *steps,
+                                         uint32_t capacity) {
+    uint32_t array_start = 0, array_end = 0;
+    if (!network_json_find_array(json, length, "steps",
+                                 &array_start, &array_end)) return -1;
+    uint32_t p = array_start + 1u, count = 0;
+    while (p + 1u < array_end) {
+        network_json_skip_space(json, array_end, &p);
+        if (p >= array_end - 1u || json[p] == ']') break;
+        if (json[p] == ',') { ++p; continue; }
+        if (json[p] != '{' || count >= capacity) return -1;
+        uint32_t object_end = network_json_compound_end(json, array_end, p);
+        if (object_end == 0 || object_end <= p) return -1;
+        struct ai_plan_step *step = &steps[count];
+        for (uint32_t k = 0; k < sizeof(*step); ++k)
+            ((char *)step)[k] = 0;
+        uint32_t object_length = object_end - p;
+        if (!network_json_get_string(&json[p], object_length, "id",
+                                     step->id, sizeof(step->id)) ||
+            !network_json_get_string(&json[p], object_length, "kind",
+                                     step->kind, sizeof(step->kind)) ||
+            !network_json_get_string(&json[p], object_length, "description",
+                                     step->description,
+                                     sizeof(step->description)))
+            return -1;
+        ++count;
+        p = object_end;
     }
-    if (start == 0) return 0;
-    uint16_t key_len = 0;
-    while (key[key_len] != 0) ++key_len;
-    uint32_t count = 0;
-    for (uint32_t i = start; i + key_len + 2u <= length; ++i) {
-        if (json[i] != '"') continue;
-        uint16_t j = 0;
-        while (j < key_len && json[i + 1u + j] == key[j]) ++j;
-        if (j == key_len && json[i + key_len + 1u] == '"') ++count;
-    }
-    return count;
+    return (int)count;
 }
 
 static uint16_t network_append_text(char *out, uint16_t pos,
@@ -1230,10 +1321,13 @@ static void network_poll(void) {
                             network_json_get_string(ai_http_response,
                                 ai_http_response_length, "summary",
                                 ai_plan_summary, sizeof(ai_plan_summary))) {
-                            ai_plan_received = 1;
-                            ai_plan_step_count = network_json_count_key_after(
+                            int parsed_steps = network_json_parse_plan_steps(
                                 ai_http_response, ai_http_response_length,
-                                "steps", "id");
+                                ai_plan_steps, sizeof(ai_plan_steps) /
+                                sizeof(ai_plan_steps[0]));
+                            if (parsed_steps >= 0) {
+                                ai_plan_received = 1;
+                                ai_plan_step_count = (uint32_t)parsed_steps;
                             fb_progress(3, "AI PLAN: RECEIVED", rgb(95, 210, 160));
                             fb_progress(4, "PLAN SUMMARY:", rgb(170, 205, 238));
                             fb_progress(5, ai_plan_summary[0] ? ai_plan_summary :
@@ -1245,8 +1339,26 @@ static void network_poll(void) {
                             serial_write("\nAI_PLAN_STEP_COUNT ");
                             serial_hex(ai_plan_step_count);
                             serial_write("\n");
-                            fb_progress(7, "PLAN PARSED - REVIEW SERIAL LOG", rgb(95, 210, 160));
-                            fb_progress(8, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
+                            for (uint32_t step_i = 0;
+                                 step_i < ai_plan_step_count; ++step_i) {
+                                serial_write("AI_PLAN_STEP index=");
+                                serial_hex(step_i + 1u);
+                                serial_write(" id=");
+                                serial_write(ai_plan_steps[step_i].id);
+                                serial_write(" kind=");
+                                serial_write(ai_plan_steps[step_i].kind);
+                                serial_write(" description=");
+                                serial_write(ai_plan_steps[step_i].description);
+                                serial_write("\n");
+                                fb_progress(7u + step_i,
+                                    ai_plan_steps[step_i].description,
+                                    rgb(95, 210, 160));
+                            }
+                            fb_progress(19, "PLAN PARSED - REVIEW SERIAL LOG", rgb(95, 210, 160));
+                            fb_progress(20, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
+                            } else {
+                                serial_write("AI_PLAN_STEP_PARSE_FAILED\n");
+                            }
                         }
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0) {
