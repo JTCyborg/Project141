@@ -760,7 +760,7 @@ static void network_dns_query(void) {
                                   query, sizeof(query), 0x0143);
     serial_write("DNS_QUERY_TX result=");
     serial_hex((uint64_t)(uint32_t)result);
-    serial_write("\\n");
+    serial_write("\n");
     if (result > 0) dns_query_sent = 1;
 }
 
@@ -813,12 +813,7 @@ static void network_poll(void) {
         }
     }
 
-    uint8_t source_ip[4], destination_ip[4], protocol;
-    const uint8_t *ip_payload;
-    uint16_t ip_payload_length;
-    if (network_ipv4_process(network_rx_buffer, (uint32_t)length,
-                             source_ip, destination_ip, &protocol,
-                             &ip_payload, &ip_payload_length) && protocol == 17) {
+    if (protocol == 17) {
         uint16_t source_port, destination_port, udp_payload_length;
         const uint8_t *udp_payload;
         if (network_udp_process(source_ip, destination_ip, ip_payload,
