@@ -93,12 +93,21 @@ def validate_plan(plan: Any) -> dict[str, Any]:
     # Older local-model plans may repeat the already completed TCP/volatile-audit
     # workflow. Replace that stale plan with the current storage roadmap, whose
     # source files are explicitly included in the native workspace manifest.
-    storage_scoped = any(
-        "os/storage/raw_journal.h" in step["description"] or
+    has_inventory_step = any(
         "os/platform/disk_inventory.h" in step["description"]
         for step in result
     )
-    if not storage_scoped:
+    has_journal_step = any(
+        "os/storage/raw_journal.h" in step["description"]
+        for step in result
+    )
+    if not (has_inventory_step and has_journal_step):
+        summary = (
+            "Storage roadmap: inspect disk inventory and raw journal interfaces, "
+            "design bounded persistent agent state, then propose and validate "
+            "crash-consistent checkpoint integration without selecting or writing "
+            "any physical disk extent automatically."
+        )
         result = [
             {"id": "step_1", "kind": "inspect",
              "description": "Inspect os/platform/disk_inventory.h, os/platform/disk_inventory.c, os/platform/ahci.h, and os/platform/virtio_blk.h. Identify the read-only inventory API, device identity/capacity fields, LBA ranges read, MBR/GPT classification limits, and what cannot be inferred about free space.",
