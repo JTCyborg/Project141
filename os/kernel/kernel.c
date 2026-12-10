@@ -80,7 +80,9 @@ static uint32_t audit_record_source_excerpts(const char *summary,
 
         while (*line_end != '\0' && *line_end != '\n')
             ++line_end;
-        for (scan = line; scan + marker_length <= line_end; ++scan) {
+        for (scan = line;
+             scan <= line_end &&
+             (uint32_t)(line_end - scan) >= marker_length; ++scan) {
             uint32_t index;
             for (index = 0u; index < marker_length; ++index) {
                 if (scan[index] != marker[index])
@@ -108,7 +110,7 @@ static uint32_t audit_record_source_excerpts(const char *summary,
             while (scan < line_end && (*scan == ' ' || *scan == '\t'))
                 ++scan;
             content_length = 0u;
-            while (scan + content_length < line_end &&
+            while ((uint32_t)(line_end - scan) > content_length &&
                    content_length < AUDIT_CONTENT_CAPACITY) {
                 content[content_length] = (uint8_t)scan[content_length];
                 ++content_length;
