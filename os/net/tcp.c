@@ -63,6 +63,46 @@ int network_tcp_send(const uint8_t destination_mac[6],
                              6, segment, length, identification);
 }
 
+int network_tcp_send_stream(const uint8_t destination_mac[6],
+                            const uint8_t source_ip[4],
+                            const uint8_t destination_ip[4],
+                            uint16_t source_port, uint16_t destination_port,
+                            uint32_t sequence, uint32_t acknowledgement,
+                            uint8_t flags, uint16_t window,
+                            const uint8_t *payload, uint16_t payload_length,
+                            uint16_t identification) {
+    if ((payload == 0 && payload_length != 0) ||
+        (payload_length != 0 && (flags & NETWORK_TCP_SYN) != 0))
+        return -1;
+
+    if (payload_length == 0)
+        return network_tcp_send(destination_mac, source_ip, destination_ip,
+                                source_port, destination_port, sequence,
+                                acknowledgement, flags, window, 0, 0,
+                                identification);
+
+    uint32_t offset = 0;
+    uint16_t segment_index = 0;
+    while (offset < payload_length) {
+        uint16_t remaining = (uint16_t)(payload_length - offset);
+        uint16_t chunk = remaining > 1460u ? 1460u : remaining;
+        uint8_t segment_flags = flags;
+        if (offset + chunk < payload_length)
+            segment_flags = (uint8_t)(segment_flags &
+                (uint8_t)~(NETWORK_TCP_PSH | NETWORK_TCP_FIN));
+
+        int result = network_tcp_send(
+            destination_mac, source_ip, destination_ip,
+            source_port, destination_port, sequence + offset,
+            acknowledgement, segment_flags, window, payload + offset,
+            chunk, (uint16_t)(identification + segment_index));
+        if (result <= 0) return -1;
+        offset += chunk;
+        ++segment_index;
+    }
+    return (int)payload_length;
+}
+
 int network_tcp_process(const uint8_t source_ip[4],
                         const uint8_t destination_ip[4],
                         const uint8_t *segment, uint16_t segment_length,
