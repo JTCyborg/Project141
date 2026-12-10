@@ -119,7 +119,7 @@ int agent_executor_store_result(const struct agent_executor_job *job,
                                 const char *content, uint32_t length,
                                 char *path_out, uint32_t path_capacity) {
     static const char result_path[] = "os/agent/results/step-01.md";
-    char combined[AGENT_WORKSPACE_MAX_FILE_SIZE + 1u];
+    static char combined[AGENT_WORKSPACE_MAX_FILE_SIZE + 1u];
     uint32_t used = 0;
     if (!job || !job->step || !content || length == 0 ||
         length > AGENT_WORKSPACE_MAX_FILE_SIZE ||
