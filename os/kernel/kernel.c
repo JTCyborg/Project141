@@ -1149,8 +1149,7 @@ static void network_poll(void) {
                         for (uint32_t i = 0; i < copy; ++i)
                             ai_http_response[ai_http_response_length + i] =
                                 (char)tcp_payload[i];
-                        ai_http_response_length =
-                            (uint16_t)(ai_http_response_length + copy);
+                        ai_http_response_length += copy;
                         ai_tcp_remote_sequence += tcp_payload_length;
                         if (ai_tcp_stage == 2 &&
                             network_text_contains(ai_http_response,
