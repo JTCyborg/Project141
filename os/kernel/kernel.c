@@ -1015,9 +1015,10 @@ static void console_execute(void) {
                command_equals(command_line, "AI PROVIDERS")) {
         ai_connections_init();
         ai_provider_selection_active = 1u;
-        ai_provider_selected_index = 0u;
+        ai_provider_selected_index = ai_provider_default_index;
         ai_connection_edit_mode = 0u;
         ai_connection_value_mode = 0u;
+        ai_provider_feedback[0] = 0;
         ai_provider_menu_redraw();
         serial_write("AI_CONNECTIONS_SCREEN_OPEN\n");
     } else if (command_equals(command_line, "AI MODELS")) {
