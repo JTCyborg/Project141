@@ -691,9 +691,15 @@ class Handler(BaseHTTPRequestHandler):
                         or kind not in ALLOWED or not isinstance(description, str)
                         or not description.strip() or len(description) > 1000):
                     raise ApiError(400, "invalid_task_step")
+                started_at = time.monotonic()
+                print(f"project141-ai-server: TASK_MODEL_BEGIN device={session['device_id']} "
+                      f"task_id={sid} kind={kind}", flush=True)
                 task = model_task({"id": sid, "kind": kind,
                                    "description": description},
                                   session["inventory"])
+                elapsed_ms = int((time.monotonic() - started_at) * 1000)
+                print(f"project141-ai-server: TASK_MODEL_READY device={session['device_id']} "
+                      f"task_id={sid} kind={kind} elapsed_ms={elapsed_ms}", flush=True)
                 self.send_json(200, {"protocol_version": "1",
                     "device_id": session["device_id"], "task": task,
                     "execution_status": "proposal_only"})
