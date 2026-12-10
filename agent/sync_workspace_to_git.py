@@ -159,8 +159,17 @@ def main() -> int:
         base = git(repo, "show", f"{base_commit}:{rel}", check=False)
         tracked_at_head = head.returncode == 0
         tracked_at_base = base.returncode == 0
-        if tracked_at_head and data == head.stdout:
-            continue
+        if tracked_at_head:
+            if data == head.stdout:
+                continue
+            # Compare the workspace file after Git's clean filters and EOL
+            # normalization. This avoids reporting CRLF/LF-only changes as
+            # import candidates and avoids copying no-op files into the repo.
+            workspace_blob = git(repo, "hash-object", f"--path={rel}", str(source)).stdout.decode().strip()
+            head_blob = git(repo, "rev-parse", f"HEAD:{rel}").stdout.decode().strip()
+            if workspace_blob == head_blob:
+                print(f"  SKIP normalized-identical: {rel} (same Git blob after clean filters)")
+                continue
 
         target = repo / Path(*PurePosixPath(rel).parts)
         if tracked_at_head:
@@ -195,7 +204,8 @@ def main() -> int:
             print("\nNo conflict-free AI changes remain to import. Nothing was overwritten or committed.")
             print("The old workspace is preserved; create a fresh worker workspace for further work.")
         else:
-            print("No new or modified eligible files found. Nothing to commit.")
+            print("No Git-visible changes found after clean filters and line-ending normalization.")
+            print("Nothing was copied, committed, or pushed.")
         return 0
 
     print("\nFiles to import:")
