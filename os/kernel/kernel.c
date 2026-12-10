@@ -1373,11 +1373,11 @@ static void network_poll(void) {
                                 serial_write(selected_step->id);
                                 serial_write(" kind=");
                                 serial_write(selected_step->kind);
-                                serial_write("\\n");
+                                serial_write("\n");
                                 fb_progress(19, "NATIVE AGENT: FIRST TASK CLAIMED",
                                             rgb(95, 210, 160));
                             } else {
-                                serial_write("AI_AGENT_TASK_SELECTION_FAILED\\n");
+                                serial_write("AI_AGENT_TASK_SELECTION_FAILED\n");
                                 fb_progress(19, "NATIVE AGENT: TASK SELECTION FAILED",
                                             rgb(235, 110, 100));
                             }
