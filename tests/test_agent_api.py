@@ -202,23 +202,25 @@ class AgentApiTests(unittest.TestCase):
         status, session = self.post("/v1/sessions", {
             "device_id": "provider-selection-test", "inventory": {}})
         self.assertEqual(status, 201)
-        selected = {}
+        selected = []
         def fake_plan(goal, inventory):
-            selected["provider_id"] = server.ACTIVE_PROVIDER_ID.get()
+            selected.append(server.ACTIVE_PROVIDER_ID.get())
             return {"summary": "test plan", "steps": []}
         profiles = {
-            "DEFAULT": {"api_type": "openai-compatible", "model": "default"},
+            "OPENAI": {"api_type": "openai-compatible", "model": "default"},
             "ANTHROPIC": {"api_type": "anthropic", "model": "claude-test"},
         }
-        with patch.object(server, "_PROVIDER_PROFILES", profiles), \
+        with patch.object(server, "_PROVIDER_PROFILES", profiles), \\
+             patch.object(server, "_DEFAULT_PROVIDER_ID", "OPENAI"), \\
              patch.object(server, "model_plan", side_effect=fake_plan):
-            status, response = self.post("/v1/agent/plan", {
-                "session_id": session["session_id"],
-                "session_token": session["session_token"],
-                "provider_id": "ANTHROPIC",
-                "goal": "test provider selection"})
-        self.assertEqual(status, 200, response)
-        self.assertEqual(selected["provider_id"], "ANTHROPIC")
+            for provider_id in ("ANTHROPIC", "DEFAULT"):
+                status, response = self.post("/v1/agent/plan", {
+                    "session_id": session["session_id"],
+                    "session_token": session["session_token"],
+                    "provider_id": provider_id,
+                    "goal": "test provider selection"})
+                self.assertEqual(status, 200, response)
+        self.assertEqual(selected, ["ANTHROPIC", "OPENAI"])
 
     def test_http_rejects_unknown_provider_profile(self):
         status, session = self.post("/v1/sessions", {
