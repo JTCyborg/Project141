@@ -108,49 +108,49 @@ static void run_storage_journal_test(uint32_t port_number) {
     struct p141_ahci_block_context context;
     struct p141_journal journal;
     if (p141_ahci_block_bind(&device,&context,port_number)!=0) {
-        serial_write("P141_JOURNAL_BIND_FAILED\\n");
+        serial_write("P141_JOURNAL_BIND_FAILED\n");
         return;
     }
     int mount_result=p141_journal_mount(&journal,&device,16u,256u);
     if (mount_result==-2) {
         if (p141_journal_format(&journal,&device,16u,256u)!=0) {
-            serial_write("P141_JOURNAL_FORMAT_FAILED\\n");
+            serial_write("P141_JOURNAL_FORMAT_FAILED\n");
             return;
         }
-        serial_write("P141_JOURNAL_FORMAT_OK start_lba=0x10 sectors=0x100\\n");
+        serial_write("P141_JOURNAL_FORMAT_OK start_lba=0x10 sectors=0x100\n");
         if (p141_audit_journal_commit_pending(&journal)!=0) {
-            serial_write("P141_JOURNAL_INITIAL_COMMIT_FAILED\\n");
+            serial_write("P141_JOURNAL_INITIAL_COMMIT_FAILED\n");
             return;
         }
         serial_write("P141_JOURNAL_INITIAL_COMMIT_OK records=");
         serial_hex(journal.record_count);
-        serial_write("\\n");
+        serial_write("\n");
         return;
     }
     if (mount_result!=0) {
         serial_write("P141_JOURNAL_MOUNT_FAILED code=");
         serial_hex((uint64_t)(uint32_t)(-mount_result));
-        serial_write("\\n");
+        serial_write("\n");
         return;
     }
     if (p141_audit_journal_restore(&journal)!=0) {
-        serial_write("P141_JOURNAL_RESTORE_FAILED\\n");
+        serial_write("P141_JOURNAL_RESTORE_FAILED\n");
         return;
     }
     serial_write("P141_JOURNAL_RECOVERY_OK records=");
     serial_hex(audit_count());
     serial_write(" generation=");
     serial_hex(journal.generation);
-    serial_write("\\n");
+    serial_write("\n");
     if (audit_append(0u,AUDIT_EVENT_TASK_IDENTITY,"boot",
                      "journal-recovery",AUDIT_STATUS_SUCCESS,0,0,0u)!=AUDIT_OK ||
         p141_audit_journal_commit_pending(&journal)!=0) {
-        serial_write("P141_JOURNAL_RECOVERY_COMMIT_FAILED\\n");
+        serial_write("P141_JOURNAL_RECOVERY_COMMIT_FAILED\n");
         return;
     }
     serial_write("P141_JOURNAL_RECOVERY_COMMIT_OK records=");
     serial_hex(journal.record_count);
-    serial_write("\\n");
+    serial_write("\n");
 }
 #endif
 
