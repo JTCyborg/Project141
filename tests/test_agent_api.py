@@ -211,6 +211,36 @@ class AgentApiTests(unittest.TestCase):
             server.validate_iteration({"summary": "bad",
                 "files": [], "jobs": ["run-shell"]})
 
+
+    def test_write_source_proposal_does_not_trigger_inspection_from_context_words(self):
+        from unittest.mock import MagicMock
+
+        payloads = []
+        def fake_urlopen(request, timeout=0):
+            payloads.append(json.loads(request.data.decode("utf-8")))
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "choices": [{"message": {"content": json.dumps({
+                    "summary": "Prepared a bounded source proposal",
+                    "files": [], "jobs": []
+                })}}]
+            }).encode("utf-8")
+            return response
+
+        manifest = [{"path": "os/agent/agent.c",
+                     "content": "void agent_example(void) { }"}]
+        goal = ("Propose implementation and design decisions for a RAM audit trail. "
+                "The task context discusses design constraints.")
+        with patch.object(server, "model_inspect_manifest",
+                          side_effect=AssertionError("proposal must not run inspection")), \\
+             patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            result = server.model_iteration(
+                goal, {"architecture": "x86_64"}, manifest, "write_source_proposal")
+
+        self.assertEqual(result["summary"], "Prepared a bounded source proposal")
+        self.assertIn("void agent_example(void) { }",
+                      payloads[0]["messages"][1]["content"])
+
     def test_agent_iteration_endpoint(self):
         status, session = self.post("/v1/sessions", {"device_id": "worker-test", "inventory": {}})
         self.assertEqual(status, 201)
@@ -222,6 +252,7 @@ class AgentApiTests(unittest.TestCase):
             status, response = self.post("/v1/agent/iteration", {
                 "session_id": session["session_id"], "session_token": session["session_token"],
                 "goal": "Improve the agent loop",
+                "task_kind": "inspect",
                 "workspace_manifest": [{"path": "README.md", "content": "# Project141"}]})
         self.assertEqual(status, 200)
         self.assertEqual(response["execution_status"], "bounded_change_set")
