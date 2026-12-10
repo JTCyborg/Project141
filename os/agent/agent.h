@@ -16,7 +16,7 @@ enum agent_step_state {
 struct agent_plan_step {
     char id[32];
     char kind[32];
-    char description[128];
+    char description[512];
     uint8_t state;
 };
 
