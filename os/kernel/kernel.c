@@ -1566,9 +1566,12 @@ static int network_json_find_array(const char *json, uint32_t length,
     return 0;
 }
 
+static uint8_t network_json_string_error;
+
 static int network_json_get_string(const char *json, uint32_t length,
                                    const char *key, char *out,
                                    uint16_t capacity) {
+    network_json_string_error = 1u;
     uint16_t key_length = 0;
     while (key[key_length] != 0) ++key_length;
     if (key_length == 0 || capacity < 2) return 0;
@@ -1610,7 +1613,10 @@ static int network_json_get_string(const char *json, uint32_t length,
                     value = code <= 0x7fu ? (uint8_t)code : (uint8_t)'?';
                 } else return 0;
             } else if (value < 0x20u) return 0;
-            if (n + 1u >= capacity) return 0;
+            if (n + 1u >= capacity) {
+                network_json_string_error = 2u;
+                return 0;
+            }
             out[n++] = (char)value;
         }
         if (p >= length || json[p] != '"' || n == 0) return 0;
@@ -2045,17 +2051,45 @@ static uint16_t ollama_build_task_chat_request(uint8_t *out, uint16_t capacity) 
 
 static int ollama_accept_task_result(void) {
     uint32_t entity_length = 0;
-    char result[8192];
+    static char result[AGENT_WORKSPACE_MAX_FILE_SIZE + 1u];
     char path[64];
     if (!network_http_extract_body(ai_http_response, ai_http_response_length,
-            ai_http_entity, sizeof(ai_http_entity), &entity_length) ||
-        !network_json_get_string(ai_http_entity, entity_length, "content",
-            result, sizeof(result))) return 0;
+            ai_http_entity, sizeof(ai_http_entity), &entity_length)) {
+        serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=http-entity-decode-failed response_bytes=");
+        serial_u32(ai_http_response_length);
+        serial_write("\\n");
+        return 0;
+    }
+    if (!network_json_get_string(ai_http_entity, entity_length, "content",
+            result, sizeof(result))) {
+        serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=");
+        serial_write(network_json_string_error == 2u
+            ? "content-exceeds-workspace-file-limit"
+            : "content-missing-or-invalid-json-string");
+        serial_write(" entity_bytes=");
+        serial_u32(entity_length);
+        serial_write(" content_capacity=");
+        serial_u32(sizeof(result) - 1u);
+        serial_write("\\n");
+        return 0;
+    }
     uint32_t length = 0;
     while (length < sizeof(result) && result[length]) ++length;
-    if (!length || length >= sizeof(result)) return 0;
+    if (!length || length >= sizeof(result)) {
+        serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=empty-or-unterminated-content\\n");
+        return 0;
+    }
     if (!agent_executor_store_result(&ai_active_job, result, length,
-                                     path, sizeof(path))) return 0;
+                                     path, sizeof(path))) {
+        serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=workspace-store-rejected bytes=");
+        serial_u32(length);
+        serial_write(" workspace_bytes=");
+        serial_u32(agent_workspace_total_size());
+        serial_write(" workspace_files=");
+        serial_u32(agent_workspace_count());
+        serial_write("\\n");
+        return 0;
+    }
     serial_write("AI_NATIVE_TASK_RESULT_STORED id=");
     serial_write(ai_active_job.step->id);
     serial_write(" path=");
