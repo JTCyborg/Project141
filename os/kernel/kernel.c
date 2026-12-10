@@ -2143,7 +2143,7 @@ static void network_poll(void) {
                             ai_task_requested = 1;
                             fb_progress(20, "AI TASK: REQUEST SENT", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_TASK_REQUEST_TX\n");
-                        } else {
+                        } else if (ai_tcp_stage == 4) {
                             ai_iteration_requested = 1;
                             fb_progress(23, "AI ITERATION: SOURCE SNAPSHOT SENT", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_ITERATION_REQUEST_TX bytes=");
