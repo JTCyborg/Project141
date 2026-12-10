@@ -615,7 +615,7 @@ static char ai_plan_summary[192];
 struct ai_plan_step {
     char id[32];
     char kind[32];
-    char description[128];
+    char description[512];
 };
 static struct ai_plan_step ai_plan_steps[12];
 static uint32_t ai_plan_step_count;
