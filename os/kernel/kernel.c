@@ -2669,8 +2669,6 @@ void _start(void) {
     } else {
         serial_write("AHCI_CONTROLLER_NOT_FOUND\n");
     }
-    serial_write("[BOOT] PHASE 4/5 DONE: STORAGE DEVICE DISCOVERY\n");
-    serial_write("[BOOT] PHASE 5/5 START: NETWORK, GATEWAY AND AGENT\n");
     if (pci_info->has_virtio_network) {
         const struct pci_device_info *net = &pci_info->first_virtio_network;
         serial_write("VIRTIO_NET_FOUND BDF=");
@@ -2852,6 +2850,8 @@ void _start(void) {
         serial_write("AHCI_NOT_FOUND\n");
     }
 
+    serial_write("[BOOT] PHASE 4/5 DONE: STORAGE DEVICE DISCOVERY\n");
+    serial_write("[BOOT] PHASE 5/5 START: NETWORK, GATEWAY AND AGENT\n");
     if (pci_info->has_virtio_network) {
         int net_result = virtio_net_init(&pci_info->first_virtio_network,
                                         hhdm_request.response->offset);
