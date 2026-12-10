@@ -1072,6 +1072,7 @@ static uint32_t ai_tcp_remote_sequence;
 /* Keep the complete HTTP response, including larger model-generated plans. */
 static char ai_http_response[65536];
 static uint32_t ai_http_response_length;
+static char ai_http_entity[65536];
 static uint8_t ai_ollama_chat_request[4096];
 static char ai_ollama_chat_content[8192];
 
@@ -1315,6 +1316,118 @@ static int network_text_contains(const char *text, uint32_t length,
         if (j == needle_length) return 1;
     }
     return 0;
+}
+
+/* Extract an HTTP entity body, decoding Transfer-Encoding: chunked when present. */
+static int network_http_extract_body(const char *response, uint32_t length,
+                                     char *out, uint32_t capacity,
+                                     uint32_t *out_length) {
+    if (!response || !out || !out_length || capacity == 0) return 0;
+    uint32_t header_end = 0;
+    for (uint32_t i = 0; i + 3u < length; ++i) {
+        if (response[i] == '\r' && response[i + 1u] == '\n' &&
+            response[i + 2u] == '\r' && response[i + 3u] == '\n') {
+            header_end = i + 4u;
+            break;
+        }
+    }
+    if (!header_end) return 0;
+
+    int chunked = 0;
+    static const char transfer_encoding[] = "Transfer-Encoding: chunked";
+    for (uint32_t i = 0; i + sizeof(transfer_encoding) - 1u <= header_end; ++i) {
+        uint32_t j = 0;
+        while (j < sizeof(transfer_encoding) - 1u &&
+               response[i + j] == transfer_encoding[j]) ++j;
+        if (j == sizeof(transfer_encoding) - 1u) {
+            chunked = 1;
+            break;
+        }
+    }
+
+    uint32_t written = 0;
+    uint32_t pos = header_end;
+    if (chunked) {
+        for (;;) {
+            uint32_t chunk_size = 0;
+            uint8_t digits = 0;
+            while (pos < length && response[pos] != '\r') {
+                char ch = response[pos++];
+                uint8_t value;
+                if (ch >= '0' && ch <= '9') value = (uint8_t)(ch - '0');
+                else if (ch >= 'a' && ch <= 'f') value = (uint8_t)(ch - 'a' + 10);
+                else if (ch >= 'A' && ch <= 'F') value = (uint8_t)(ch - 'A' + 10);
+                else if (ch == ';') {
+                    while (pos < length && response[pos] != '\r') ++pos;
+                    break;
+                } else return 0;
+                if (chunk_size > (0xFFFFFFFFu - value) / 16u) return 0;
+                chunk_size = chunk_size * 16u + value;
+                digits = 1;
+            }
+            if (!digits || pos + 1u >= length ||
+                response[pos] != '\r' || response[pos + 1u] != '\n')
+                return 0;
+            pos += 2u;
+            if (chunk_size == 0) {
+                /* Trailers are optional; the terminating empty line completes the body. */
+                while (pos + 1u < length) {
+                    if (response[pos] == '\r' && response[pos + 1u] == '\n') {
+                        out[written] = 0;
+                        *out_length = written;
+                        return 1;
+                    }
+                    uint32_t line_end = pos;
+                    while (line_end + 1u < length &&
+                           !(response[line_end] == '\r' &&
+                             response[line_end + 1u] == '\n')) ++line_end;
+                    if (line_end + 1u >= length) return 0;
+                    pos = line_end + 2u;
+                }
+                return 0;
+            }
+            if (chunk_size > length - pos || chunk_size > capacity - 1u - written)
+                return 0;
+            for (uint32_t i = 0; i < chunk_size; ++i)
+                out[written + i] = response[pos + i];
+            written += chunk_size;
+            pos += chunk_size;
+            if (pos + 1u >= length || response[pos] != '\r' ||
+                response[pos + 1u] != '\n') return 0;
+            pos += 2u;
+        }
+    }
+
+    static const char content_length_header[] = "Content-Length:";
+    uint32_t value_pos = 0;
+    for (uint32_t i = 0; i + sizeof(content_length_header) - 1u <= header_end; ++i) {
+        uint32_t j = 0;
+        while (j < sizeof(content_length_header) - 1u &&
+               response[i + j] == content_length_header[j]) ++j;
+        if (j == sizeof(content_length_header) - 1u) {
+            value_pos = i + j;
+            break;
+        }
+    }
+    if (!value_pos) return 0;
+    while (value_pos < header_end &&
+           (response[value_pos] == ' ' || response[value_pos] == '\t')) ++value_pos;
+    uint32_t body_length = 0;
+    uint8_t digits = 0;
+    while (value_pos < header_end && response[value_pos] >= '0' &&
+           response[value_pos] <= '9') {
+        uint32_t digit = (uint32_t)(response[value_pos++] - '0');
+        if (body_length > (0xFFFFFFFFu - digit) / 10u) return 0;
+        body_length = body_length * 10u + digit;
+        digits = 1;
+    }
+    if (!digits || body_length > length - header_end || body_length >= capacity)
+        return 0;
+    for (uint32_t i = 0; i < body_length; ++i)
+        out[i] = response[header_end + i];
+    out[body_length] = 0;
+    *out_length = body_length;
+    return 1;
 }
 
 /* Parse Content-Length and wait for the complete HTTP entity body. */
@@ -1838,19 +1951,13 @@ static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
 }
 
 static int ollama_accept_chat_plan(void) {
-    if (!network_http_response_complete(ai_http_response,
-                                        ai_http_response_length))
+    uint32_t entity_length = 0;
+    if (!network_http_extract_body(ai_http_response, ai_http_response_length,
+            ai_http_entity, sizeof(ai_http_entity), &entity_length)) {
+        serial_write("OLLAMA_CHAT_HTTP_BODY_DECODE_FAILED\n");
         return 0;
-    uint32_t body = 0;
-    for (uint32_t i = 0; i + 3u < ai_http_response_length; ++i) {
-        if (ai_http_response[i] == '\r' && ai_http_response[i+1u] == '\n' &&
-            ai_http_response[i+2u] == '\r' && ai_http_response[i+3u] == '\n') {
-            body = i + 4u;
-            break;
-        }
     }
-    if (!body || !network_json_get_string(ai_http_response + body,
-            ai_http_response_length - body, "content",
+    if (!network_json_get_string(ai_http_entity, entity_length, "content",
             ai_ollama_chat_content, sizeof(ai_ollama_chat_content)))
         return 0;
     uint32_t content_length = 0;
