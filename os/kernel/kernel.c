@@ -811,12 +811,44 @@ static void console_audit_dump(void) {
 static void console_execute(void) {
     command_line[command_length] = 0;
     if (command_equals(command_line, "HELP")) {
-        console_message("COMMANDS: HELP  INFO  AUDIT  CLEAR");
+        console_message("HELP INFO AUDIT CLEAR AI PROVIDER [ID]");
     } else if (command_equals(command_line, "AUDIT")) {
         console_audit_dump();
         console_message("AUDIT DUMP SENT TO COM1");
     } else if (command_equals(command_line, "INFO")) {
         console_message("X86-64 KERNEL / LIMINE / FRAMEBUFFER + COM1");
+    } else if (command_equals(command_line, "AI PROVIDER")) {
+        char status[48] = "AI PROVIDER: ";
+        uint32_t status_length = 13;
+        for (uint32_t i = 0; ai_provider_id[i] != 0 &&
+             status_length + 1u < sizeof(status); ++i)
+            status[status_length++] = ai_provider_id[i];
+        status[status_length] = 0;
+        console_message(status);
+    } else if (command_equals(command_line, "AI PROVIDER DEFAULT")) {
+        const char selected[] = "DEFAULT";
+        for (uint32_t i = 0; i < sizeof(ai_provider_id); ++i) ai_provider_id[i] = 0;
+        for (uint32_t i = 0; i < sizeof(selected); ++i) ai_provider_id[i] = selected[i];
+        console_message("AI PROVIDER SET: DEFAULT");
+        serial_write("AI_PROVIDER_SELECTED id=DEFAULT\n");
+    } else if (command_equals(command_line, "AI PROVIDER OPENAI")) {
+        const char selected[] = "OPENAI";
+        for (uint32_t i = 0; i < sizeof(ai_provider_id); ++i) ai_provider_id[i] = 0;
+        for (uint32_t i = 0; i < sizeof(selected); ++i) ai_provider_id[i] = selected[i];
+        console_message("AI PROVIDER SET: OPENAI");
+        serial_write("AI_PROVIDER_SELECTED id=OPENAI\n");
+    } else if (command_equals(command_line, "AI PROVIDER ANTHROPIC")) {
+        const char selected[] = "ANTHROPIC";
+        for (uint32_t i = 0; i < sizeof(ai_provider_id); ++i) ai_provider_id[i] = 0;
+        for (uint32_t i = 0; i < sizeof(selected); ++i) ai_provider_id[i] = selected[i];
+        console_message("AI PROVIDER SET: ANTHROPIC");
+        serial_write("AI_PROVIDER_SELECTED id=ANTHROPIC\n");
+    } else if (command_equals(command_line, "AI PROVIDER GEMINI")) {
+        const char selected[] = "GEMINI";
+        for (uint32_t i = 0; i < sizeof(ai_provider_id); ++i) ai_provider_id[i] = 0;
+        for (uint32_t i = 0; i < sizeof(selected); ++i) ai_provider_id[i] = selected[i];
+        console_message("AI PROVIDER SET: GEMINI");
+        serial_write("AI_PROVIDER_SELECTED id=GEMINI\n");
     } else if (command_equals(command_line, "CLEAR")) {
         fb_fill(0, fb.height - 112 * fb.scale, fb.width,
                 84 * fb.scale, fb.background);
@@ -968,6 +1000,7 @@ static char ai_task_context[1024];
 static char ai_task_risk[16];
 static char ai_task_execution_mode[32];
 static char ai_session_id[64];
+static char ai_provider_id[16] = "DEFAULT";
 static char ai_session_token[96];
 static char ai_plan_summary[2048];
 struct ai_plan_step {
@@ -1454,6 +1487,9 @@ static uint16_t network_ai_build_plan_request(uint8_t *out,
         "\",\"session_token\":\"");
     body_length = network_append_text(body, body_length, ai_session_token);
     body_length = network_append_text(body, body_length,
+        "\",\"provider_id\":\"");
+    body_length = network_append_text(body, body_length, ai_provider_id);
+    body_length = network_append_text(body, body_length,
         "\",\"goal\":\"");
     body_length = network_append_text(body, body_length, goal);
     body_length = network_append_text(body, body_length, "\"}");
@@ -1518,6 +1554,9 @@ static uint16_t network_ai_build_iteration_request(uint8_t *out,
     n = network_append_text((char *)out, n, ",\"session_token\":");
     n = network_append_json_string((char *)out, n, capacity, ai_session_token);
     if (!n) return 0;
+    n = network_append_text((char *)out, n, ",\"provider_id\":");
+    n = network_append_json_string((char *)out, n, capacity, ai_provider_id);
+    if (!n) return 0;
     n = network_append_text((char *)out, n, ",\"goal\":");
     char goal[4096]; uint16_t g = 0;
     g = network_append_text(goal, g, ai_task_objective);
@@ -1576,6 +1615,9 @@ static uint16_t network_ai_build_task_request(uint8_t *out,
     if (n == 0) return 0;
     n = network_append_text(body, n, ",\"session_token\":");
     n = network_append_json_string(body, n, sizeof(body), ai_session_token);
+    if (n == 0) return 0;
+    n = network_append_text(body, n, ",\"provider_id\":");
+    n = network_append_json_string(body, n, sizeof(body), ai_provider_id);
     if (n == 0) return 0;
     n = network_append_text(body, n, ",\"step\":{\"id\":");
     n = network_append_json_string(body, n, sizeof(body), ai_plan_steps[ai_selected_step_index].id);
