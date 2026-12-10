@@ -50,3 +50,50 @@ acknowledges reports but does not persist them across gateway restarts.
 Fail closed on invalid signatures, expired authorization, mismatched device
 identity, unsupported protocol versions or ambiguous storage selection.
 Model output is untrusted input and never authority to perform an operation.
+
+## Autonomous tool-calling coding agent
+
+`autonomous.py` is the first actual host-side coding-agent runtime. It uses
+an OpenAI Chat Completions-compatible provider with function/tool calling.
+The model can inspect repository files, write complete files in an isolated
+workspace, run fixed build/test jobs, inspect their output, and continue
+repairing failures in subsequent model rounds.
+
+Configure the provider once by copying the example profile:
+
+    Copy-Item .\ai-server\provider.example.json .\ai-server\provider.json
+
+Edit `ai-server/provider.json` with the API base URL and model identifier.
+For a provider requiring a key, set the environment variable named by
+`api_key_env` before launch. The profile format is shared with the gateway.
+
+Run an autonomous coding task:
+
+    py -3 .\agent\autonomous.py --source C:\Temp\trdos\141 --goal "Inspect the storage code, implement persistent agent checkpoints, build the kernel, fix compilation errors, and report the result."
+
+Optional arguments:
+
+    --workspace C:\Temp\trdos\141-agent-work
+    --max-rounds 40
+    --provider-config .\ai-server\provider.json
+
+The workspace must be new and separate from the source checkout. The agent
+preserves it after completion or a round-limit error. It never writes back to
+the source checkout automatically.
+
+Available model tools:
+- `list_files`, `read_file`, `write_file`
+- `run_job`: `python-tests`, `project141-build`, `cmake-build`,
+  `qemu-smoke`
+
+The model cannot supply shell commands. Agent/gateway code, Git metadata,
+provider configuration and credential files are protected from model edits.
+The runner rejects path traversal and symlinks. Jobs have fixed commands and
+timeouts. This is a host-side development agent; it is not the native
+freestanding kernel agent and it does not operate on physical disks.
+
+The configured provider must support OpenAI-compatible Chat Completions
+tool/function calling. A provider that only supports plain text completion
+needs a separate adapter. This is not a full OpenHands distribution; it is a
+small Project141 runtime implementing the inspect-edit-execute-feedback loop
+without importing OpenHands' Python service stack into the kernel.
