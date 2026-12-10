@@ -1223,11 +1223,11 @@ static void network_poll(void) {
                             network_text_contains(ai_http_response,
                                 ai_http_response_length, "proposal_only") &&
                             network_text_contains(ai_http_response,
-                                ai_http_response_length, "\"plan\"")) {
-                            ai_plan_received = 1;
-                            (void)network_json_get_string(ai_http_response,
+                                ai_http_response_length, "\"plan\"") &&
+                            network_json_get_string(ai_http_response,
                                 ai_http_response_length, "summary",
-                                ai_plan_summary, sizeof(ai_plan_summary));
+                                ai_plan_summary, sizeof(ai_plan_summary))) {
+                            ai_plan_received = 1;
                             ai_plan_step_count = network_json_count_key_after(
                                 ai_http_response, ai_http_response_length,
                                 "steps", "id");
