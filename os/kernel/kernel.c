@@ -6,6 +6,7 @@
 #include "acpi.h"
 #include "pci.h"
 #include "virtio_net.h"
+#include "arp.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -694,6 +695,14 @@ static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
         serial_write(" lease=");
         serial_hex(network_config.lease_seconds);
         serial_write("\n");
+        if ((network_config.gateway[0] | network_config.gateway[1] |
+             network_config.gateway[2] | network_config.gateway[3]) != 0) {
+            int arp_result = network_arp_request(network_config.address,
+                                                 network_config.gateway);
+            serial_write("ARP_GATEWAY_REQUEST_TX result=");
+            serial_hex((uint64_t)(uint32_t)arp_result);
+            serial_write("\n");
+        }
     } else if (message_type == 6) {
         serial_write("DHCP_NAK_RX\n");
         dhcp_request_sent = 0;
@@ -707,6 +716,21 @@ static void network_poll(void) {
 
     ++network_rx_packets;
     network_dhcp_process(network_rx_buffer, (uint32_t)length);
+    uint8_t arp_sender_mac[6];
+    uint8_t arp_sender_ip[4];
+    if (network_config.configured &&
+        network_arp_process(network_rx_buffer, (uint32_t)length,
+                            network_config.address,
+                            arp_sender_mac, arp_sender_ip)) {
+        serial_write("ARP_REPLY_RX address=");
+        serial_ipv4(arp_sender_ip);
+        serial_write(" mac=");
+        for (uint32_t i = 0; i < 6; ++i) {
+            if (i != 0) serial_putc(':');
+            serial_hex(arp_sender_mac[i]);
+        }
+        serial_write("\n");
+    }
     if (network_rx_packets <= 16) {
         uint16_t ether_type = 0;
         if (length >= 14) {
