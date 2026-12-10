@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define AUDIT_MAX_RECORDS 24u
+#define AUDIT_MAX_RECORDS 64u
 #define AUDIT_TASK_ID_CAPACITY 48u
 #define AUDIT_SUBJECT_CAPACITY 96u
 #define AUDIT_CONTENT_CAPACITY 128u
