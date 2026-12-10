@@ -51,6 +51,15 @@ enum agent_executor_action agent_executor_next(struct agent_executor_job *job) {
     return AGENT_EXECUTOR_BLOCKED;
 }
 
+static uint32_t append_text(char *out, uint32_t pos, uint32_t cap,
+                               const char *value) {
+    uint32_t i = 0;
+    while (value[i] && pos + 1u < cap) out[pos++] = value[i++];
+    if (value[i]) return 0;
+    out[pos] = 0;
+    return pos;
+}
+
 static uint32_t append_number(char *out, uint32_t pos, uint32_t cap, uint32_t value) {
     char digits[10]; uint32_t n = 0;
     do { digits[n++] = (char)('0' + value % 10u); value /= 10u; } while (value && n < 10u);
@@ -70,7 +79,7 @@ int agent_executor_run_local(const struct agent_executor_job *job,
     if (!pos) return 0;
     uint32_t i = 0;
     while (job->step->id[i] && pos + 1u < sizeof(report)) report[pos++] = job->step->id[i++];
-    pos = copy_text(report + pos, sizeof(report) - pos, "\nObjective: ");
+    pos = append_text(report, pos, sizeof(report), "\nObjective: ");
     if (!pos) return 0;
     i = 0;
     while (job->step->description[i] && pos + 1u < sizeof(report)) report[pos++] = job->step->description[i++];
