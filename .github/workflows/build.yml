@@ -27,6 +27,8 @@ jobs:
           mkdir -p build/out
           cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_workspace.c os/agent/workspace.c -o build/out/test_workspace
           build/out/test_workspace
+          cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_audit.c os/agent/audit.c -o build/out/test_audit
+          build/out/test_audit
 
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
