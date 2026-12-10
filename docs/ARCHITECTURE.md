@@ -56,10 +56,11 @@ The model server accepts inference requests and returns generated content.
 It does not own Project141's workspace, build workers, task queue, audit
 journal, disk inventory or installation decisions.
 
-The current network prototype uses Ollama's HTTP API directly. The initial
-implementation discovers available models through `GET /api/tags`. The next
-protocol step is a non-streaming `POST /api/chat` request for the selected
-model, followed by validated handoff of `message.content` to the native agent.
+The kernel discovers available models through `GET /api/tags`. The `MODEL N`
+command now starts a non-streaming `POST /api/chat` request for the selected
+model. The response parser extracts `message.content`, validates a bounded
+JSON plan and loads supported steps into the native task queue. This source
+path has been added but still requires a build and live QEMU verification.
 
 ### Development/reference tools
 
