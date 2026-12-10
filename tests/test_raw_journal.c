@@ -12,6 +12,10 @@ static int rd(void *ctx,uint64_t lba,uint8_t *out) {
 }
 static int wr(void *ctx,uint64_t lba,const uint8_t *in) {
     (void)ctx; ++writes; if(lba>=DISK_SECTORS)return -1;
+    if(fail_write_lba>=0 && lba==(uint64_t)fail_write_lba) {
+        fail_write_lba=-1;
+        return -1;
+    }
     memcpy(disk[lba],in,512); return 0;
 }
 static int fl(void *ctx) {(void)ctx;++flushes;return 0;}
