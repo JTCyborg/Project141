@@ -170,6 +170,10 @@ int agent_plan_import_state(uint64_t fingerprint, const uint8_t *states,
     return 1;
 }
 
+const struct agent_plan_step *agent_plan_get(uint32_t index) {
+    return index < plan_count ? &plan[index] : 0;
+}
+
 uint32_t agent_plan_count(void) {
     return plan_count;
 }
