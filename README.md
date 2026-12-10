@@ -11,22 +11,23 @@ operations.
 - x86-64 Limine-based BIOS/UEFI boot harness.
 - Native kernel, framebuffer console, serial diagnostics and keyboard input.
 - VirtIO network device with DHCP and the kernel's Ethernet/IP/TCP path.
-- Direct HTTP connection from the kernel to Ollama at the configured server
-  endpoint. The current prototype requests `GET /api/tags` and parses the
-  available model names.
-- `MODEL N` selects a discovered model in RAM.
+- Direct HTTP connection from the kernel to Ollama at `192.168.1.133:11434`.
+- `GET /api/tags` discovers models; `MODEL N` now starts a non-streaming
+  `POST /api/chat` request using the selected model.
+- The kernel extracts `message.content`, validates the JSON plan structure,
+  and loads supported steps into the native task queue.
 - Native workspace, task queue and audit/journal components are present.
-- Build and QEMU launch scripts are provided for repeatable testing.
 
-**Verified milestone:** QEMU successfully reached the Ollama HTTP API and
-loaded the model catalog. This does not yet verify a model inference request.
+**Verified milestone:** QEMU previously confirmed model-catalog retrieval.
+The new `/api/chat` request and plan handoff are implemented in source but
+still require a build and live QEMU test. The native build/test executor and
+autonomous source-edit loop are not implemented yet.
 
 ## Next implementation steps
 
-1. Send `POST /api/chat` to the selected Ollama model using
-   `"stream": false`; parse `message.content`.
-2. Connect model responses to the native agent's task planner and workspace.
-3. Implement native, allow-listed build/test job execution and resumable state.
+1. Build and test the new Ollama chat request and response parser in QEMU.
+2. Implement native, bounded task execution and source proposal handling.
+3. Connect validated changes to the workspace and audit journal.
 4. Move server address, port and selected model into persistent Project141
    configuration.
 5. Add reconnect/retry behavior and test the same path on physical hardware.
