@@ -138,6 +138,7 @@ def main() -> int:
 
     print("Scanning for new or modified text files...")
     changes: list[tuple[str, Path, bool]] = []
+    stale_conflicts: list[str] = []
     total = 0
     for source in workspace.rglob("*"):
         if not source.is_file() or source.is_symlink():
@@ -166,10 +167,12 @@ def main() -> int:
             if not tracked_at_base:
                 raise RuntimeError(f"File was added to the repository after this workspace was created: {rel}")
             if head.stdout != base.stdout:
-                raise RuntimeError(
-                    f"STALE WORKSPACE CONFLICT: repository file changed after workspace creation: {rel}. "
-                    "The workspace copy may roll back newer code. Create a fresh worker workspace."
+                stale_conflicts.append(rel)
+                print(
+                    f"  SKIP stale conflict: {rel} "
+                    "(repository version is newer; workspace copy preserved)"
                 )
+                continue
             if not target.is_file() or git(repo, "diff", "--quiet", "HEAD", "--", rel, check=False).returncode:
                 raise RuntimeError(f"Local repository file has its own changes; refusing to overwrite: {rel}")
         elif tracked_at_base:
@@ -182,15 +185,26 @@ def main() -> int:
             raise RuntimeError(f"Changes exceed the {MAX_TOTAL} byte safety limit.")
         changes.append((rel, source, tracked_at_head))
 
+    if stale_conflicts:
+        print(f"\nSkipped {len(stale_conflicts)} stale file(s); newer repository versions were kept:")
+        for rel in stale_conflicts:
+            print("  " + rel)
+
     if not changes:
-        print("No new or modified eligible files found. Nothing to commit.")
+        if stale_conflicts:
+            print("\nNo conflict-free AI changes remain to import. Nothing was overwritten or committed.")
+            print("The old workspace is preserved; create a fresh worker workspace for further work.")
+        else:
+            print("No new or modified eligible files found. Nothing to commit.")
         return 0
 
     print("\nFiles to import:")
     for rel, _, tracked in changes:
         print(f"  {'UPDATE' if tracked else 'NEW   '} {rel}")
     print(f"Total: {len(changes)} file(s), {total} bytes")
-    answer = input("\nCopy these files into the repository, commit, and push to GitHub? [y/N]: ").strip().lower()
+    if stale_conflicts:
+        print("Stale conflicts will NOT be imported; the current repository versions remain untouched.")
+    answer = input("\nCopy only these conflict-free files into the repository, commit, and push to GitHub? [y/N]: ").strip().lower()
     if answer not in ("y", "yes"):
         print("Cancelled. Repository and workspace were left unchanged.")
         return 0
