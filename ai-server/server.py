@@ -446,7 +446,7 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         "Source inspection: " + str(matched_count) +
         " source excerpts exactly matched " + str(len(files_to_inspect)) +
         " task-scoped files (" + str(total_bytes) + " source bytes). Each excerpt is "
-        "copied from the supplied source; no semantic claim is made.\\n" +
+        "copied from the supplied source; no semantic claim is made.\n" +
         "\n".join(findings)
     )
     return {"summary": summary[:4000], "files": [], "jobs": []}
