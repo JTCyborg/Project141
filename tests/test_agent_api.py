@@ -232,11 +232,12 @@ class AgentApiTests(unittest.TestCase):
         goal = ("Propose implementation and design decisions for a RAM audit trail. "
                 "The task context discusses design constraints.")
         with patch.object(server, "model_inspect_manifest",
-                          side_effect=AssertionError("proposal must not run inspection")), \\
-             patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
-            result = server.model_iteration(
-                goal, {"architecture": "x86_64"}, manifest, "write_source_proposal")
+                          side_effect=AssertionError("proposal must not run inspection")) as inspect_mock:
+            with patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+                result = server.model_iteration(
+                    goal, {"architecture": "x86_64"}, manifest, "write_source_proposal")
 
+        inspect_mock.assert_not_called()
         self.assertEqual(result["summary"], "Prepared a bounded source proposal")
         self.assertIn("void agent_example(void) { }",
                       payloads[0]["messages"][1]["content"])
