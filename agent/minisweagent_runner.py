@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the vendored Mini-SWE-Agent against a separate Project141 workspace."""
 from __future__ import annotations
-import argparse, datetime, json, os, shutil, sys
+import argparse, datetime, json, os, shlex, shutil, subprocess, sys
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE/"vendor"))
@@ -37,6 +37,51 @@ Inspect the real source, implement the task, and validate it. Do not stop after 
 When complete, finish by running this command by itself:
 echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT
 """
+
+class Project141Environment(LocalEnvironment):
+    """Use WSL Bash on Windows; use the upstream local environment elsewhere."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._wsl_cwd = ""
+        if os.name == "nt":
+            try:
+                result=subprocess.run(["wsl.exe","wslpath","-u",self.config.cwd],
+                    capture_output=True,text=True,timeout=20,check=True)
+            except (OSError,subprocess.SubprocessError) as exc:
+                raise RuntimeError("Project141 Mini-SWE-Agent requires WSL2 with bash on Windows") from exc
+            self._wsl_cwd=result.stdout.strip()
+            if not self._wsl_cwd.startswith("/"):
+                raise RuntimeError("WSL returned an invalid workspace path")
+    def get_template_vars(self, **kwargs):
+        values=super().get_template_vars(**kwargs)
+        if self._wsl_cwd:
+            values["cwd"]=self._wsl_cwd
+        return values
+    def execute(self, action, cwd="", *, timeout=None):
+        if os.name!="nt":
+            return super().execute(action,cwd,timeout=timeout)
+        command=action.get("command","")
+        active=cwd or self.config.cwd
+        if active==self.config.cwd:
+            wsl_cwd=self._wsl_cwd
+        else:
+            converted=subprocess.run(["wsl.exe","wslpath","-u",active],
+                capture_output=True,text=True,timeout=20,check=True)
+            wsl_cwd=converted.stdout.strip()
+        limit=timeout or self.config.timeout
+        try:
+            result=subprocess.run(["wsl.exe","bash","-lc","cd "+shlex.quote(wsl_cwd)+" && "+command],
+                capture_output=True,text=True,encoding="utf-8",errors="replace",
+                stderr=subprocess.STDOUT,timeout=limit)
+            output={"output":result.stdout,"returncode":result.returncode,"exception_info":""}
+        except subprocess.TimeoutExpired as exc:
+            raw=exc.stdout or ""
+            if isinstance(raw,bytes): raw=raw.decode("utf-8",errors="replace")
+            output={"output":raw,"returncode":-1,"exception_info":f"Command timed out after {limit} seconds"}
+        except Exception as exc:
+            output={"output":"","returncode":-1,"exception_info":f"Command execution failed: {exc}"}
+        self._check_finished(output)
+        return output
 
 def load_profile(path:Path):
     value=json.loads(path.read_text(encoding="utf-8"))
@@ -101,7 +146,7 @@ def main():
     copy_workspace(source,workspace)
     trajectory=workspace.parent/(workspace.name+".trajectory.json")
     model=LitellmModel(**model_config)
-    env=LocalEnvironment(cwd=str(workspace),timeout=120)
+    env=Project141Environment(cwd=str(workspace),timeout=120)
     agent=DefaultAgent(model,env,system_template=SYSTEM_TEMPLATE,instance_template=INSTANCE_TEMPLATE,
         step_limit=a.max_steps,cost_limit=a.cost_limit,wall_time_limit_seconds=a.max_minutes*60,
         output_path=trajectory)

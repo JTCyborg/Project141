@@ -12,7 +12,8 @@ Run `Run-Project141-AI-Worker.bat`. The launcher creates a Python virtual
 environment, installs the runtime dependencies, asks for a task, and starts
 the vendored agent. The runner creates a new timestamped workspace beside the
 checkout, keeps the source checkout separate, and saves the trajectory beside
-the workspace.
+the workspace. On Windows it invokes Bash through WSL2; on Linux it uses the
+host Bash environment.
 
 The runner reads `ai-server/provider.json`. OpenAI-compatible example:
 
