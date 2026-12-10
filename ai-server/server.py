@@ -656,7 +656,7 @@ static uint32_t audit_content_hash(const uint8_t *data, uint32_t length)
 static int audit_event_valid(enum audit_event_type event_type)
 {
     return event_type >= AUDIT_EVENT_TASK_IDENTITY &&
-           event_type <= AUDIT_EVENT_TEST_OUTCOME;
+           event_type <= AUDIT_EVENT_TASK_OUTCOME;
 }
 
 static int audit_status_valid(enum audit_status status)
