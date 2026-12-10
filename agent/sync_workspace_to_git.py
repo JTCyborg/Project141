@@ -204,9 +204,9 @@ def main() -> int:
 
     git(repo, "add", "--", *copied)
     staged_raw = git(repo, "diff", "--cached", "--name-only", "-z").stdout
-    staged_paths = [p.decode("utf-8") for p in staged_raw.split(b"\\0") if p]
+    staged_paths = [p.decode("utf-8") for p in staged_raw.split(b"\0") if p]
     if not staged_paths:
-        print("\\nGit found no effective changes after applying its normalization and ignore rules.")
+        print("\nGit found no effective changes after applying its normalization and ignore rules.")
         print("No commit was created and nothing was pushed.")
         print("The repository and AI workspace were preserved.")
         return 0
