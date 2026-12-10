@@ -1354,8 +1354,7 @@ static void network_poll(void) {
                                     ai_plan_steps[step_i].description,
                                     rgb(95, 210, 160));
                             }
-                            fb_progress(19, "PLAN PARSED - REVIEW SERIAL LOG", rgb(95, 210, 160));
-                            fb_progress(20, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
+                            fb_progress(19, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
                             } else {
                                 serial_write("AI_PLAN_STEP_PARSE_FAILED\n");
                             }
