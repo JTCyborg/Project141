@@ -1523,6 +1523,19 @@ static void network_poll(void) {
                             ai_http_response[ai_http_response_length + i] =
                                 (char)tcp_payload[i];
                         ai_http_response_length += copy;
+                        serial_write("AI_GATEWAY_TCP_DATA_RX stage=");
+                        serial_hex(ai_tcp_stage);
+                        serial_write(" seq=");
+                        serial_hex(sequence);
+                        serial_write(" bytes=");
+                        serial_hex(tcp_payload_length);
+                        serial_write(" copied=");
+                        serial_hex(copy);
+                        serial_write(" total=");
+                        serial_hex(ai_http_response_length);
+                        serial_write("\n");
+                        if (copy != tcp_payload_length)
+                            serial_write("AI_GATEWAY_HTTP_RESPONSE_BUFFER_FULL\n");
                         ai_tcp_remote_sequence += tcp_payload_length;
                         if (ai_tcp_stage == 2 &&
                             network_text_contains(ai_http_response,
@@ -1635,6 +1648,11 @@ static void network_poll(void) {
                         }
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0) {
+                        serial_write("AI_GATEWAY_TCP_FIN_RX stage=");
+                        serial_hex(ai_tcp_stage);
+                        serial_write(" response_bytes=");
+                        serial_hex(ai_http_response_length);
+                        serial_write("\n");
                         ++ai_tcp_remote_sequence;
                         if (ai_tcp_stage == 2 && !ai_plan_received) {
                             serial_write("AI_GATEWAY_HTTP_RESPONSE_FIN bytes=");
