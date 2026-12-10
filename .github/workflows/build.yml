@@ -22,6 +22,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang lld make curl xorriso qemu-system-x86 ovmf
 
+      - name: Run native RAM workspace unit tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_workspace.c os/agent/workspace.c -o build/out/test_workspace
+          build/out/test_workspace
+
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
