@@ -463,9 +463,9 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     # Ground design/review work in individually inspected source files.
     # This avoids asking a small local model to reason over the whole manifest at once.
     evidence_report = None
-    if manifest and any(kind in goal.casefold() for kind in ("inspect", "design", "review")):
+    if manifest and task_kind in {"inspect", "design", "review"}:
         evidence_report = model_inspect_manifest(goal, inventory, manifest, headers)
-        if "inspect" in goal.casefold():
+        if task_kind == "inspect":
             return evidence_report
     manifest_text = "\n\n".join(
         "===== WORKSPACE FILE: " + entry["path"] + " =====\n" + entry["content"]
