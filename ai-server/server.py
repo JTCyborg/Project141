@@ -242,7 +242,7 @@ Return exactly one JSON object:
 
 Rules:
 - For inspect, design, and review tasks, normally return files=[] and jobs=[]. Put concrete findings, missing dependencies, and risks in summary.
-- For write_source_proposal, return only complete replacement contents for the smallest necessary set of files. Prefer paths already present in the supplied workspace. Never modify files whose contents were not supplied. Do not create a new file unless the task explicitly requires it.
+- For write_source_proposal, return only complete replacement contents for the smallest necessary set of files. Prefer paths already present in the supplied workspace. Never modify files whose contents were not supplied. If the task explicitly requires a new source file, create it only under os/ with a simple relative path; the native kernel accepts at most 5 proposals per iteration, 8 KiB per file, 16 workspace files, and 48 KiB total RAM source data.
 - For build or test tasks, request only allow-listed jobs when relevant: python-tests or wsl-build. Do not claim they ran.
 - A file entry is a proposal only. The native agent must validate it; this gateway does not apply it to a target disk.
 - Keep the total response concise and within the schema. files and jobs must always be arrays. A no-change response is valid.
@@ -256,7 +256,7 @@ def validate_iteration(value: Any) -> dict[str, Any]:
     if not isinstance(files, list) or len(files) > 5 or not isinstance(jobs, list):
         raise ApiError(502, "invalid_iteration_fields")
     total, seen, checked = 0, set(), []
-    allowed_roots = ("README.md", "docs/", "protocol/", "bootstrap/", "os/", "tests/")
+    # The native kernel workspace accepts only bounded os/ source paths. Keep\n    # gateway proposals inside the same contract so rejected changes fail early.\n    allowed_roots = ("os/",)
     allowed_ext = {".md", ".c", ".h", ".S", ".sh", ".py", ".yml", ".yaml", ".json", ".ld", ".conf", ".txt"}
     import posixpath
     for item in files:
