@@ -327,18 +327,14 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         path = entry["path"]
         content = entry["content"]
         prompt = (
-            "You are inspecting exactly one real source file from Project141. "
-            "Read the supplied file content, not just its name. Identify its purpose, "
-            "important functions/data structures, and dependencies explicitly visible "
-            "in this file. Every technical claim must be directly supported by the text. "
-            "For serialization formats, state the exact markers and field order visible "
-            "in the parser; never assume null termination. Do not invent missing checks, "
-            "concurrency behavior, APIs, dependencies, or facts about files not shown. "
-            "Separate verified facts from possible risks, and call uncertain details unknown. "
-            "If the file is a header, describe only its declared API. "
-            "Return one JSON object only: {\"summary\":\"concise findings\","
-            "\"files\":[],\"jobs\":[]}. No proposed changes are requested. "
-            "The complete file is included below."
+            "Inspect only the supplied file. Return JSON with exactly one key: "
+            "{\\"findings\\":[{\\"claim\\":\\"precise factual claim\\","
+            "\\"evidence\\":\\"exact contiguous quotation from supplied file\\"}]}. "
+            "Every evidence value must be copied verbatim, including case and punctuation. "
+            "Use short quotations that directly support each claim. If no claim can be "
+            "proven, return an empty findings array. Do not return free-form summaries, "
+            "line numbers, assumptions, proposed changes, or claims about other files. "
+            "The gateway will independently verify every quotation."
         )
         user = (
             "PROJECT TASK:\n" + goal.strip() +
@@ -375,13 +371,32 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                 raise ApiError(502, "inspect_missing_message")
             value = decode_model_object(message.get("content"),
                                         choices[0].get("finish_reason"))
-            summary = value.get("summary")
-            if not isinstance(summary, str) or not summary.strip():
-                raise ApiError(502, "inspect_invalid_summary")
-            findings.append(path + ": " + summary.strip()[:1200])
+            model_findings = value.get("findings")
+            if not isinstance(model_findings, list) or len(model_findings) > 12:
+                raise ApiError(502, "inspect_invalid_findings")
+            verified: list[str] = []
+            rejected = 0
+            for finding in model_findings:
+                if not isinstance(finding, dict):
+                    rejected += 1
+                    continue
+                claim, evidence = finding.get("claim"), finding.get("evidence")
+                if (not isinstance(claim, str) or not claim.strip() or len(claim) > 500
+                        or not isinstance(evidence, str) or not evidence
+                        or len(evidence) > 500 or evidence not in content):
+                    rejected += 1
+                    continue
+                line_number = content.count("\\n", 0, content.find(evidence)) + 1
+                verified.append(path + ":L" + str(line_number) +
+                                " [VERIFIED] " + claim.strip())
+            if verified:
+                findings.extend(verified)
+            else:
+                findings.append(path + ": no claims passed exact-quotation verification")
             print("project141-ai-server: MODEL_INSPECT_FILE "
                   "index=" + str(index) + "/" + str(len(manifest)) +
-                  " path=" + path + " status=ok", flush=True)
+                  " path=" + path + " verified=" + str(len(verified)) +
+                  " rejected=" + str(rejected), flush=True)
         except (ApiError, urllib.error.URLError, TimeoutError,
                 KeyError, IndexError, TypeError, ValueError) as exc:
             detail = exc.message if isinstance(exc, ApiError) else str(exc)
@@ -391,13 +406,14 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                   " path=" + path + " status=failed detail=" + detail[:240],
                   flush=True)
 
-    successful = sum("model inspection failed (" not in item for item in findings)
+    verified_count = sum(" [VERIFIED] " in item for item in findings)
     total_bytes = sum(len(entry["content"].encode("utf-8")) for entry in manifest)
     summary = (
-        "Per-file source inspection completed: " + str(successful) + "/" +
-        str(len(manifest)) + " model analyses succeeded; " +
-        str(len(manifest)) + " files, " + str(total_bytes) +
-        " source bytes were supplied.\n" + "\n".join(findings)
+        "Evidence-checked source inspection: " + str(verified_count) +
+        " claims passed exact quotation matching across " + str(len(manifest)) +
+        " files (" + str(total_bytes) + " source bytes). Exact quotations prove "
+        "that cited text exists, not that the model's interpretation is correct.\\n" +
+        "\\n".join(findings)
     )
     return {"summary": summary[:4000], "files": [], "jobs": []}
 
