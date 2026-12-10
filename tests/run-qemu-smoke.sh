@@ -272,12 +272,17 @@ PY
     sleep 0.4
     kill "$qemu_pid" 2>/dev/null || true
     wait "$qemu_pid" 2>/dev/null || true
-    if ! grep -q "AI_PROVIDER_SELECTED id=ANTHROPIC" "$log"; then
-        echo "provider-console: AI PROVIDER ANTHROPIC was not accepted" >&2
+    if ! grep -q "AI_PROVIDER_PROFILE_INVALID provider=ANTHROPIC" "$log"; then
+        echo "provider-console: Anthropic selection did not reach profile validation" >&2
         cat "$log" >&2 || true
         return 1
     fi
-    echo "provider-console: PASS (native keyboard command selected ANTHROPIC)"
+    if grep -q "AI_PROVIDER_SELECTED id=ANTHROPIC" "$log"; then
+        echo "provider-console: cloud provider was incorrectly activated without an API key" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    echo "provider-console: PASS (keyboard selected Anthropic; missing API key correctly blocked connection)"
 }
 
 run_provider_console_test
