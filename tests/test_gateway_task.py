@@ -105,11 +105,15 @@ int main(void) {
     if (record.sequence != 1u || record.timestamp != 100u ||
         record.content_length != 3u || record.content_hash == 0u ||
         record.content[2] != 3u) return 5;
-    if (audit_read(1u, &record) != AUDIT_ERROR_RANGE) return 6;
-    if (audit_append(101u, AUDIT_EVENT_TASK_IDENTITY, 0, "bad",
-                     AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_ERROR_INVALID) return 7;
-    if (audit_count() != 1u) return 8;
-    for (index = 1u; index < AUDIT_MAX_RECORDS; ++index) {
+    if (audit_append(101u, AUDIT_EVENT_TASK_OUTCOME, "task-1", "completed",
+                     AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_OK) return 6;
+    if (audit_read(1u, &record) != AUDIT_OK ||
+        record.event_type != AUDIT_EVENT_TASK_OUTCOME) return 7;
+    if (audit_read(2u, &record) != AUDIT_ERROR_RANGE) return 8;
+    if (audit_append(102u, AUDIT_EVENT_TASK_IDENTITY, 0, "bad",
+                     AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_ERROR_INVALID) return 9;
+    if (audit_count() != 2u) return 10;
+    for (index = 2u; index < AUDIT_MAX_RECORDS; ++index) {
         if (audit_append(100u + index, AUDIT_EVENT_TEST_OUTCOME, "task",
                          "test", AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_OK) return 9;
     }
