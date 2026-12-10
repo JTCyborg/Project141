@@ -13,9 +13,9 @@ if not exist "agent\minisweagent_runner.py" (
   echo ERROR: Mini-SWE-Agent runner is missing.
   goto :fail
 )
-if not exist "ai-server\provider.json" (
-  echo ERROR: ai-server\provider.json is missing.
-  echo Copy provider.example.json to provider.json and configure the model.
+if not exist "agent\provider.json" if not exist "ai-server\provider.json" (
+  echo ERROR: no Mini-SWE-Agent provider profile was found.
+  echo Copy agent\provider.example.json to agent\provider.json and configure it.
   goto :fail
 )
 where py >nul 2>nul

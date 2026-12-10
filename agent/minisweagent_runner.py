@@ -129,7 +129,8 @@ def main():
     p=argparse.ArgumentParser(description="Project141 vendored Mini-SWE-Agent")
     p.add_argument("--source",type=Path,default=Path.cwd())
     p.add_argument("--workspace",type=Path)
-    p.add_argument("--provider-config",type=Path,default=HERE.parent/"ai-server"/"provider.json")
+    default_provider=HERE/"provider.json" if (HERE/"provider.json").is_file() else HERE.parent/"ai-server"/"provider.json"
+    p.add_argument("--provider-config",type=Path,default=default_provider)
     p.add_argument("--goal",required=True)
     p.add_argument("--max-steps",type=int,default=60)
     p.add_argument("--max-minutes",type=int,default=90)

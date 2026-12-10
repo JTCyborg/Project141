@@ -15,7 +15,11 @@ checkout, keeps the source checkout separate, and saves the trajectory beside
 the workspace. On Windows it invokes Bash through WSL2; on Linux it uses the
 host Bash environment.
 
-The runner reads `ai-server/provider.json`. OpenAI-compatible example:
+The runner first reads `agent/provider.json` when present. If it is absent,
+it falls back to the existing `ai-server/provider.json` profile.
+
+For an OpenAI-compatible endpoint, copy `agent/provider.example.json` to
+`agent/provider.json` and set the endpoint/model. Example:
 
 ```json
 {
@@ -27,11 +31,11 @@ The runner reads `ai-server/provider.json`. OpenAI-compatible example:
 }
 ```
 
-For providers supported by LiteLLM, set `api_type` to `litellm` and
-`litellm_model` to a provider-qualified model name such as
-`anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`, or
-`openai/gpt-4.1`. Set `api_key_env` to the environment variable containing
-the provider key. Optional `model_kwargs` are passed to LiteLLM.
+For any provider supported by LiteLLM, copy
+`agent/provider.litellm.example.json` to `agent/provider.json`, set
+`litellm_model`, and set `api_key_env` to the environment variable containing
+the provider key. Optional `model_kwargs` are passed to LiteLLM. This supports
+LiteLLM's provider integrations rather than only OpenAI-compatible servers.
 
 Python 3.10+ is required. The first launch needs package-index access.
 
@@ -44,9 +48,14 @@ working tree, but this local mode is **not an OS security sandbox**. Use only a
 trusted model/provider and task. For stronger isolation, run it inside a
 disposable VM/container.
 
+The generated workspace is named `<repo>-agent-work-<timestamp>` and contains
+the base-commit marker expected by `Upload-Project141-AI-Changes.bat`. Review
+the resulting changes before reverse synchronization.
+
 ## Other agent components
 
 - `worker.py`: existing gateway-driven worker prototype.
 - `autonomous.py`: existing bounded-tool experimental runner.
 - `os/agent/`: separate freestanding C agent running in the target OS; the
-  Python Mini-SWE-Agent does not run inside the kernel or replace it.
+  Python Mini-SWE-Agent does not run inside the kernel or replace that native
+  component.

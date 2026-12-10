@@ -7,6 +7,7 @@ build/tools/
 
 # Local provider configuration may contain private endpoints.
 ai-server/provider.json
+agent/provider.json
 
 # Local Mini-SWE-Agent environment and run traces
 .venv-mini-swe/

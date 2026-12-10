@@ -1,0 +1,9 @@
+{
+  "provider_name": "Anthropic through LiteLLM",
+  "api_type": "litellm",
+  "litellm_model": "anthropic/claude-sonnet-4-5",
+  "api_key_env": "ANTHROPIC_API_KEY",
+  "model_kwargs": {
+    "temperature": 0.1
+  }
+}
