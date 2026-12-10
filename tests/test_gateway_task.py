@@ -67,7 +67,7 @@ class TaskValidationTests(unittest.TestCase):
         task = gateway.model_task(step, {"architecture": "x86_64"})
         self.assertEqual(task["task_id"], "step-3")
         self.assertEqual(task["kind"], "write_source_proposal")
-        self.assertIn("24-record", task["context"])
+        self.assertIn("24 records", task["context"])
         self.assertIn("complete files", task["context"])
         self.assertIn("lost on reboot", task["context"])
         self.assertEqual(task["execution_mode"], "proposal_only")
