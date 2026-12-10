@@ -553,6 +553,10 @@ static uint8_t dns_name_resolved;
 static uint8_t ai_tcp_syn_sent;
 static uint8_t ai_tcp_connected;
 static uint8_t ai_http_health_reported;
+static uint8_t ai_session_request_started;
+static uint8_t ai_session_created;
+static uint8_t ai_tcp_stage;
+static uint16_t ai_tcp_local_port = 49152;
 static uint32_t ai_tcp_local_sequence = 0x14100010u;
 static uint32_t ai_tcp_remote_sequence;
 static char ai_http_response[512];
@@ -803,7 +807,7 @@ static void network_ai_tcp_connect(void) {
     if (ai_tcp_syn_sent || !gateway_mac_ready || !network_config.configured)
         return;
     int result = network_tcp_send(gateway_mac, network_config.address,
-                                  network_config.gateway, 49152, 8787,
+                                  network_config.gateway, ai_tcp_local_port, 8787,
                                   ai_tcp_local_sequence, 0,
                                   NETWORK_TCP_SYN, 4096, 0, 0, 0x0144);
     serial_write("AI_GATEWAY_TCP_SYN_TX result=");
@@ -913,7 +917,7 @@ static void network_poll(void) {
                                     &destination_port, &sequence,
                                     &acknowledgement, &flags, &tcp_payload,
                                     &tcp_payload_length) &&
-                source_port == 8787 && destination_port == 49152 &&
+                source_port == 8787 && destination_port == ai_tcp_local_port &&
                 network_ip_equal(source_ip, network_config.gateway)) {
                 if (!ai_tcp_connected && ai_tcp_syn_sent &&
                     (flags & (NETWORK_TCP_SYN | NETWORK_TCP_ACK)) ==
@@ -924,19 +928,32 @@ static void network_poll(void) {
                         "GET /v1/health HTTP/1.1\r\n"
                         "Host: 10.0.2.2:8787\r\n"
                         "Connection: close\r\n\r\n";
-                    uint16_t request_length =
-                        (uint16_t)(sizeof(health_request) - 1u);
+                    static const uint8_t session_request[] =
+                        "POST /v1/sessions HTTP/1.1\r\n"
+                        "Host: 10.0.2.2:8787\r\n"
+                        "Content-Type: application/json\r\n"
+                        "Content-Length: 104\r\n"
+                        "Connection: close\r\n\r\n"
+                        "{\"device_id\":\"project141-qemu\",\"inventory\":{\"architecture\":\"x86_64\",\"target_hardware\":{\"status\":\"not_probed\"}}}";
+                    const uint8_t *request = ai_tcp_stage == 0 ?
+                        health_request : session_request;
+                    uint16_t request_length = ai_tcp_stage == 0 ?
+                        (uint16_t)(sizeof(health_request) - 1u) :
+                        (uint16_t)(sizeof(session_request) - 1u);
                     int request_result = network_tcp_send(
                         gateway_mac, network_config.address,
-                        network_config.gateway, 49152, 8787,
+                        network_config.gateway, ai_tcp_local_port, 8787,
                         ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
                         NETWORK_TCP_ACK | NETWORK_TCP_PSH, 4096,
-                        health_request, request_length, 0x0145);
+                        request, request_length, (uint16_t)(0x0145u + ai_tcp_stage));
                     if (request_result > 0) {
                         ai_tcp_local_sequence += 1u + request_length;
                         ai_tcp_connected = 1;
                         serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
-                        serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
+                        if (ai_tcp_stage == 0)
+                            serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
+                        else
+                            serial_write("AI_GATEWAY_HTTP_SESSION_REQUEST_TX\n");
                     }
                 } else if ((flags & NETWORK_TCP_RST) != 0) {
                     serial_write("AI_GATEWAY_TCP_RESET_RX\n");
@@ -955,12 +972,22 @@ static void network_poll(void) {
                         ai_http_response_length =
                             (uint16_t)(ai_http_response_length + copy);
                         ai_tcp_remote_sequence += tcp_payload_length;
-                        if (!ai_http_health_reported &&
+                        if (ai_tcp_stage == 0 && !ai_http_health_reported &&
                             network_text_contains(ai_http_response,
                                                   ai_http_response_length,
                                                   "project141-ai-gateway")) {
                             ai_http_health_reported = 1;
                             serial_write("AI_GATEWAY_HTTP_HEALTH_OK\n");
+                        }
+                        if (ai_tcp_stage == 1 && !ai_session_created &&
+                            network_text_contains(ai_http_response,
+                                                  ai_http_response_length,
+                                                  "\"session_id\"") &&
+                            network_text_contains(ai_http_response,
+                                                  ai_http_response_length,
+                                                  "\"session_token\"")) {
+                            ai_session_created = 1;
+                            serial_write("AI_GATEWAY_SESSION_CREATED\n");
                         }
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0)
@@ -972,6 +999,19 @@ static void network_poll(void) {
                             network_config.gateway, 49152, 8787,
                             ai_tcp_local_sequence, ai_tcp_remote_sequence,
                             NETWORK_TCP_ACK, 4096, 0, 0, 0x0146);
+                    }
+                    if ((flags & NETWORK_TCP_FIN) != 0 && ai_tcp_stage == 0 &&
+                        ai_http_health_reported && !ai_session_request_started) {
+                        ai_session_request_started = 1;
+                        ai_tcp_stage = 1;
+                        ai_tcp_connected = 0;
+                        ai_tcp_syn_sent = 0;
+                        ai_tcp_local_port = 49153;
+                        ai_tcp_remote_sequence = 0;
+                        ai_http_response_length = 0;
+                        for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+                            ai_http_response[i] = 0;
+                        network_ai_tcp_connect();
                     }
                 }
             }
