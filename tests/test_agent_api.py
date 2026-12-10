@@ -249,6 +249,22 @@ class AgentApiTests(unittest.TestCase):
         self.assertIn("void agent_example(void) { }",
                       payloads[0]["messages"][1]["content"])
 
+    def test_iteration_unexpected_model_error_returns_502(self):
+        status, session = self.post("/v1/sessions",
+            {"device_id": "iteration-error-test", "inventory": {}})
+        self.assertEqual(status, 201)
+        with patch.object(server, "model_iteration",
+                          side_effect=RuntimeError("simulated model failure")):
+            status, response = self.post("/v1/agent/iteration", {
+                "session_id": session["session_id"],
+                "session_token": session["session_token"],
+                "goal": "Design a RAM-only audit trail",
+                "task_kind": "design",
+                "workspace_manifest": [],
+            })
+        self.assertEqual(status, 502)
+        self.assertEqual(response["error"], "internal_server_error")
+
     def test_agent_iteration_endpoint(self):
         status, session = self.post("/v1/sessions", {"device_id": "worker-test", "inventory": {}})
         self.assertEqual(status, 201)
