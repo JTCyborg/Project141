@@ -114,9 +114,9 @@ class AgentApiTests(unittest.TestCase):
                 "stop_reason": "end_turn",
             }).encode()
             return response
-        with patch.object(server, "MODEL_API_TYPE", "anthropic"), \\
-             patch.object(server, "MODEL_ENDPOINT", "https://api.anthropic.test/v1/messages"), \\
-             patch.object(server, "MODEL_API_KEY", "test-secret"), \\
+        with patch.object(server, "MODEL_API_TYPE", "anthropic"), \
+             patch.object(server, "MODEL_ENDPOINT", "https://api.anthropic.test/v1/messages"), \
+             patch.object(server, "MODEL_API_KEY", "test-secret"), \
              patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
             result = server.call_model_provider(payload, timeout=3, max_response_bytes=4096)
         self.assertEqual(captured["url"], "https://api.anthropic.test/v1/messages")
@@ -144,11 +144,11 @@ class AgentApiTests(unittest.TestCase):
                     "finishReason": "STOP"}]
             }).encode()
             return response
-        with patch.object(server, "MODEL_API_TYPE", "gemini"), \\
+        with patch.object(server, "MODEL_API_TYPE", "gemini"), \
              patch.object(server, "MODEL_ENDPOINT",
-                          "https://generativelanguage.test/v1beta/models/{model}:generateContent"), \\
-             patch.object(server, "MODEL_NAME", "gemini-test"), \\
-             patch.object(server, "MODEL_API_KEY", "test-secret"), \\
+                          "https://generativelanguage.test/v1beta/models/{model}:generateContent"), \
+             patch.object(server, "MODEL_NAME", "gemini-test"), \
+             patch.object(server, "MODEL_API_KEY", "test-secret"), \
              patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
             result = server.call_model_provider(payload, timeout=3, max_response_bytes=4096)
         self.assertEqual(captured["url"],
