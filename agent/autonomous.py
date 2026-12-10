@@ -118,6 +118,10 @@ def safe_path(root: Path, relative: str, *, must_exist: bool = False) -> Path:
     pure = PurePosixPath(relative)
     if pure.is_absolute() or any(part in ("", ".", "..") for part in pure.parts):
         raise RuntimeError("path traversal rejected")
+    if pure.parts[0] in ("agent", "ai-server", ".git"):
+        raise RuntimeError("agent runtime, gateway and Git metadata are protected")
+    if pure.name.lower() in (".env", "provider.json", "credentials.json", "secrets.json"):
+        raise RuntimeError("configuration and credential files are protected")
     if pure.suffix.lower() not in ALLOWED_SUFFIXES and pure.name not in ("Makefile", "Dockerfile"):
         raise RuntimeError("file extension is not permitted")
     candidate = root.joinpath(*pure.parts)
@@ -255,7 +259,7 @@ def main() -> int:
     print("Provider:", config["provider_name"], "| model:", config["model"])
     print("Creating isolated workspace:", workspace)
     workspace.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, workspace, ignore=shutil.ignore_patterns(
+    shutil.copytree(source, workspace, symlinks=True, ignore=shutil.ignore_patterns(
         ".git", ".vs", ".idea", ".venv", "venv", "__pycache__",
         "node_modules", ".pytest_cache", "*.pyc", "*.pyo"))
     messages: list[dict[str, Any]] = [
