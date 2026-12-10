@@ -583,8 +583,9 @@ static uint8_t ai_tcp_stage;
 static uint16_t ai_tcp_local_port = 49152;
 static uint32_t ai_tcp_local_sequence = 0x14100010u;
 static uint32_t ai_tcp_remote_sequence;
-static char ai_http_response[16384];
-static uint16_t ai_http_response_length;
+/* Keep the complete HTTP response, including larger model-generated plans. */
+static char ai_http_response[65536];
+static uint32_t ai_http_response_length;
 
 static int network_ip_equal(const uint8_t *a, const uint8_t *b) {
     for (uint32_t i = 0; i < 4; ++i)
@@ -815,12 +816,12 @@ static void network_icmp_ping_gateway(void) {
 }
 
 
-static int network_text_contains(const char *text, uint16_t length,
+static int network_text_contains(const char *text, uint32_t length,
                                   const char *needle) {
     uint16_t needle_length = 0;
     while (needle[needle_length] != 0) ++needle_length;
     if (needle_length == 0 || needle_length > length) return 0;
-    for (uint16_t i = 0; i <= length - needle_length; ++i) {
+    for (uint32_t i = 0; i <= length - needle_length; ++i) {
         uint16_t j = 0;
         while (j < needle_length && text[i + j] == needle[j]) ++j;
         if (j == needle_length) return 1;
@@ -828,21 +829,62 @@ static int network_text_contains(const char *text, uint16_t length,
     return 0;
 }
 
+/* Parse Content-Length and wait for the complete HTTP entity body. */
+static int network_http_response_complete(const char *response,
+                                          uint32_t length) {
+    uint32_t header_end = 0;
+    for (uint32_t i = 0; i + 3u < length; ++i) {
+        if (response[i] == '\r' && response[i + 1u] == '\n' &&
+            response[i + 2u] == '\r' && response[i + 3u] == '\n') {
+            header_end = i + 4u;
+            break;
+        }
+    }
+    if (header_end == 0) return 0;
 
-static int network_json_get_string(const char *json, uint16_t length,
+    static const char header_name[] = "Content-Length:";
+    uint32_t value_pos = 0;
+    for (uint32_t i = 0; i + sizeof(header_name) - 1u <= header_end; ++i) {
+        uint32_t j = 0;
+        while (j < sizeof(header_name) - 1u &&
+               response[i + j] == header_name[j]) ++j;
+        if (j == sizeof(header_name) - 1u) {
+            value_pos = i + j;
+            break;
+        }
+    }
+    if (value_pos == 0) return 0;
+    while (value_pos < header_end &&
+           (response[value_pos] == ' ' || response[value_pos] == '\t'))
+        ++value_pos;
+    uint32_t body_length = 0;
+    uint8_t digits = 0;
+    while (value_pos < header_end && response[value_pos] >= '0' &&
+           response[value_pos] <= '9') {
+        body_length = body_length * 10u +
+                      (uint32_t)(response[value_pos] - '0');
+        ++value_pos;
+        digits = 1;
+        if (body_length > sizeof(ai_http_response)) return 0;
+    }
+    return digits && length >= header_end + body_length;
+}
+
+
+static int network_json_get_string(const char *json, uint32_t length,
                                    const char *key, char *out,
                                    uint16_t capacity) {
     uint16_t key_length = 0;
     while (key[key_length] != 0) ++key_length;
     if (key_length == 0 || capacity < 2) return 0;
-    for (uint16_t i = 0; i < length; ++i) {
+    for (uint32_t i = 0; i < length; ++i) {
         if (json[i] != '"') continue;
         uint16_t j = 0;
         while (j < key_length && i + 1u + j < length &&
                json[i + 1u + j] == key[j]) ++j;
         if (j != key_length || i + 1u + j >= length ||
             json[i + 1u + j] != '"') continue;
-        uint16_t p = (uint16_t)(i + 2u + key_length);
+        uint32_t p = i + 2u + key_length;
         while (p < length && (json[p] == ' ' || json[p] == '\t' ||
                               json[p] == '\r' || json[p] == '\n')) ++p;
         if (p >= length || json[p++] != ':') continue;
@@ -921,7 +963,7 @@ static void network_ai_tcp_connect(void) {
     int result = network_tcp_send(gateway_mac, network_config.address,
                                   network_config.gateway, ai_tcp_local_port, 8787,
                                   ai_tcp_local_sequence, 0,
-                                  NETWORK_TCP_SYN, 16384, 0, 0, 0x0144);
+                                  NETWORK_TCP_SYN, 32768, 0, 0, 0x0144);
     serial_write("AI_GATEWAY_TCP_SYN_TX result=");
     serial_hex((uint64_t)(uint32_t)result);
     serial_write("\n");
@@ -1063,7 +1105,7 @@ static void network_poll(void) {
                         gateway_mac, network_config.address,
                         network_config.gateway, ai_tcp_local_port, 8787,
                         ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
-                        NETWORK_TCP_ACK | NETWORK_TCP_PSH, 16384,
+                        NETWORK_TCP_ACK | NETWORK_TCP_PSH, 32768,
                         request, request_length, (uint16_t)(0x0145u + ai_tcp_stage));
                     if (request_result > 0) {
                         ai_tcp_local_sequence += 1u + request_length;
@@ -1096,14 +1138,14 @@ static void network_poll(void) {
                                 gateway_mac, network_config.address,
                                 network_config.gateway, ai_tcp_local_port, 8787,
                                 ai_tcp_local_sequence, ai_tcp_remote_sequence,
-                                NETWORK_TCP_ACK, 16384, 0, 0, 0x0147);
+                                NETWORK_TCP_ACK, 32768, 0, 0, 0x0147);
                         }
                     } else {
                     if (tcp_payload_length != 0) {
-                        uint16_t room = (uint16_t)(sizeof(ai_http_response) -
-                                                   ai_http_response_length);
+                        uint32_t room = (uint32_t)sizeof(ai_http_response) -
+                                        ai_http_response_length;
                         uint16_t copy = tcp_payload_length < room ?
-                                        tcp_payload_length : room;
+                                        tcp_payload_length : (uint16_t)room;
                         for (uint32_t i = 0; i < copy; ++i)
                             ai_http_response[ai_http_response_length + i] =
                                 (char)tcp_payload[i];
@@ -1113,13 +1155,13 @@ static void network_poll(void) {
                         if (ai_tcp_stage == 2 &&
                             network_text_contains(ai_http_response,
                                 ai_http_response_length, "HTTP/1.1 ")) {
-                            uint16_t p = 0;
+                            uint32_t p = 0;
                             while (p + 9u < ai_http_response_length &&
                                    !(ai_http_response[p] == '\r' &&
                                      ai_http_response[p + 1u] == '\n')) ++p;
                             if (p + 9u < ai_http_response_length) {
                                 serial_write("AI_GATEWAY_HTTP_STATUS ");
-                                for (uint16_t j = 9; j < p; ++j)
+                                for (uint32_t j = 9; j < p; ++j)
                                     serial_putc(ai_http_response[j]);
                                 serial_write("\n");
                             }
@@ -1144,6 +1186,8 @@ static void network_poll(void) {
                             serial_write("AI_GATEWAY_SESSION_CREATED\n");
                         }
                         if (ai_tcp_stage == 2 && !ai_plan_received &&
+                            network_http_response_complete(ai_http_response,
+                                ai_http_response_length) &&
                             network_text_contains(ai_http_response,
                                 ai_http_response_length, "\"execution_status\"") &&
                             network_text_contains(ai_http_response,
@@ -1156,15 +1200,24 @@ static void network_poll(void) {
                             serial_write("AI_GATEWAY_PLAN_RECEIVED\n");
                         }
                     }
-                    if ((flags & NETWORK_TCP_FIN) != 0)
+                    if ((flags & NETWORK_TCP_FIN) != 0) {
                         ++ai_tcp_remote_sequence;
+                        if (ai_tcp_stage == 2 && !ai_plan_received) {
+                            serial_write("AI_GATEWAY_HTTP_RESPONSE_FIN bytes=");
+                            serial_hex(ai_http_response_length);
+                            serial_write(" complete=");
+                            serial_hex(network_http_response_complete(
+                                ai_http_response, ai_http_response_length));
+                            serial_write("\n");
+                        }
+                    }
                     if (tcp_payload_length != 0 ||
                         (flags & NETWORK_TCP_FIN) != 0) {
                         (void)network_tcp_send(
                             gateway_mac, network_config.address,
                             network_config.gateway, ai_tcp_local_port, 8787,
                             ai_tcp_local_sequence, ai_tcp_remote_sequence,
-                            NETWORK_TCP_ACK, 16384, 0, 0, 0x0146);
+                            NETWORK_TCP_ACK, 32768, 0, 0, 0x0146);
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0 && ai_tcp_stage == 0 &&
                         ai_http_health_reported && !ai_session_request_started) {
