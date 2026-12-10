@@ -24,27 +24,134 @@ def load_provider_config() -> dict[str, Any]:
     if not isinstance(value, dict):
         raise RuntimeError("provider config must be a JSON object")
     api_type = value.get("api_type", "openai-compatible")
-    if api_type != "openai-compatible":
-        raise RuntimeError("unsupported api_type; currently use openai-compatible")
+    if api_type not in ("openai-compatible", "anthropic", "gemini"):
+        raise RuntimeError(
+            "unsupported api_type; use openai-compatible, anthropic, or gemini")
     return value
 
 
 _PROVIDER = load_provider_config()
-_PROVIDER_BASE_URL = str(_PROVIDER.get("base_url", "http://ai-server:11434/v1")).rstrip("/")
+MODEL_API_TYPE = str(_PROVIDER.get("api_type", "openai-compatible"))
+_PROVIDER_BASE_URL = str(_PROVIDER.get(
+    "base_url",
+    "https://api.anthropic.com" if MODEL_API_TYPE == "anthropic" else
+    "https://generativelanguage.googleapis.com" if MODEL_API_TYPE == "gemini" else
+    "http://ai-server:11434/v1")).rstrip("/")
 _PROVIDER_ENDPOINT = _PROVIDER.get("endpoint")
 if _PROVIDER_ENDPOINT is not None and not isinstance(_PROVIDER_ENDPOINT, str):
     raise RuntimeError("provider endpoint must be a string")
-# Existing environment-variable configuration remains supported. A custom
-# OpenAI-compatible endpoint can be selected in provider.json without code edits.
-MODEL_ENDPOINT = os.environ.get(
-    "PROJECT141_MODEL_ENDPOINT",
-    _PROVIDER_ENDPOINT or (_PROVIDER_BASE_URL + "/chat/completions"))
 MODEL_NAME = os.environ.get(
     "PROJECT141_MODEL_NAME", str(_PROVIDER.get("model", "qwen3.5:4b")))
 _api_key_env = str(_PROVIDER.get("api_key_env", "PROJECT141_MODEL_API_KEY"))
 MODEL_API_KEY = os.environ.get(
     "PROJECT141_MODEL_API_KEY",
     os.environ.get(_api_key_env, str(_PROVIDER.get("api_key", ""))))
+if MODEL_API_TYPE == "anthropic":
+    _default_endpoint = _PROVIDER_BASE_URL + "/v1/messages"
+elif MODEL_API_TYPE == "gemini":
+    _default_endpoint = _PROVIDER_BASE_URL + "/v1beta/models/{model}:generateContent"
+else:
+    _default_endpoint = _PROVIDER_BASE_URL + "/chat/completions"
+MODEL_ENDPOINT = os.environ.get(
+    "PROJECT141_MODEL_ENDPOINT", _PROVIDER_ENDPOINT or _default_endpoint)
+
+
+def call_model_provider(payload: dict[str, Any], timeout: int,
+                        max_response_bytes: int) -> dict[str, Any]:
+    """Call a configured provider and normalize its response to OpenAI chat shape."""
+    api_type = MODEL_API_TYPE
+    headers = {"Content-Type": "application/json"}
+    request_payload: dict[str, Any]
+    endpoint = MODEL_ENDPOINT
+
+    if api_type == "openai-compatible":
+        if MODEL_API_KEY:
+            headers["Authorization"] = "Bearer " + MODEL_API_KEY
+        request_payload = payload
+    elif api_type == "anthropic":
+        if MODEL_API_KEY:
+            headers["x-api-key"] = MODEL_API_KEY
+        headers["anthropic-version"] = str(_PROVIDER.get("anthropic_version", "2023-06-01"))
+        messages = payload.get("messages", [])
+        system_text = "\n\n".join(
+            str(item.get("content", "")) for item in messages
+            if isinstance(item, dict) and item.get("role") == "system")
+        request_payload = {
+            "model": payload.get("model", MODEL_NAME),
+            "max_tokens": payload.get("max_tokens", 4096),
+            "messages": [
+                {"role": item.get("role"), "content": item.get("content", "")}
+                for item in messages
+                if isinstance(item, dict) and item.get("role") in ("user", "assistant")
+            ],
+            "temperature": payload.get("temperature", 0.0),
+        }
+        if system_text:
+            request_payload["system"] = system_text
+        if _PROVIDER_ENDPOINT is None and "PROJECT141_MODEL_ENDPOINT" not in os.environ:
+            endpoint = MODEL_ENDPOINT
+    elif api_type == "gemini":
+        if MODEL_API_KEY:
+            headers["x-goog-api-key"] = MODEL_API_KEY
+        messages = payload.get("messages", [])
+        system_parts = [
+            {"text": str(item.get("content", ""))}
+            for item in messages
+            if isinstance(item, dict) and item.get("role") == "system"]
+        contents = []
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") == "system":
+                continue
+            role = item.get("role")
+            if role not in ("user", "assistant"):
+                continue
+            contents.append({
+                "role": "model" if role == "assistant" else "user",
+                "parts": [{"text": str(item.get("content", ""))}],
+            })
+        request_payload = {
+            "contents": contents,
+            "generationConfig": {
+                "temperature": payload.get("temperature", 0.0),
+                "maxOutputTokens": payload.get("max_tokens", 4096),
+                "responseMimeType": "application/json",
+            },
+        }
+        if system_parts:
+            request_payload["systemInstruction"] = {"parts": system_parts}
+        endpoint = MODEL_ENDPOINT.format(model=MODEL_NAME)
+    else:
+        raise ApiError(500, "unsupported_model_provider")
+
+    request = urllib.request.Request(
+        endpoint, data=json.dumps(request_payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            provider_response = json.loads(
+                response.read(max_response_bytes).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(2048).decode("utf-8", errors="replace")
+        raise ApiError(502, "model_provider_http_error:" +
+                       str(exc.code) + ":" + detail[:500]) from exc
+
+    if api_type == "openai-compatible":
+        return provider_response
+    if api_type == "anthropic":
+        blocks = provider_response.get("content", [])
+        content = "".join(
+            str(block.get("text", "")) for block in blocks
+            if isinstance(block, dict) and block.get("type") == "text")
+        return {"choices": [{"message": {"content": content},
+                             "finish_reason": provider_response.get("stop_reason")}]}
+    candidates = provider_response.get("candidates", [])
+    if not candidates or not isinstance(candidates[0], dict):
+        raise ApiError(502, "gemini_missing_candidates")
+    parts = candidates[0].get("content", {}).get("parts", [])
+    content = "".join(str(part.get("text", "")) for part in parts
+                      if isinstance(part, dict))
+    return {"choices": [{"message": {"content": content},
+                         "finish_reason": candidates[0].get("finishReason")}]}
 SESSION_TTL = int(os.environ.get("PROJECT141_SESSION_TTL", "3600"))
 MAX_BODY = 1024 * 1024
 SESSIONS: dict[str, dict[str, Any]] = {}
@@ -289,11 +396,8 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
     payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 2048,
                "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
                "messages": messages, "response_format": {"type": "json_object"}}
-    request = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
-                                     headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+        raw = call_model_provider(payload, timeout=180, max_response_bytes=2 * 1024 * 1024)
         choices = raw.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise ApiError(502, "model_task_missing_choices")
@@ -327,11 +431,8 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
         payload = {"model": MODEL_NAME, "temperature": 0.1, "max_tokens": 4096,
             "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
             "messages": messages, "response_format": {"type": "json_object"}}
-        req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
-                                     headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=180) as response:
-                raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+            raw = call_model_provider(payload, timeout=180, max_response_bytes=2 * 1024 * 1024)
             choices = raw.get("choices")
             if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                 raise ApiError(502, "model_plan_missing_choices")
@@ -541,13 +642,8 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
             ],
             "response_format": {"type": "json_object"},
         }
-        request = urllib.request.Request(
-            MODEL_ENDPOINT, data=json.dumps(payload).encode("utf-8"),
-            headers=headers, method="POST"
-        )
         try:
-            with urllib.request.urlopen(request, timeout=300) as response:
-                raw = json.loads(response.read(1024 * 1024).decode("utf-8"))
+            raw = call_model_provider(payload, timeout=300, max_response_bytes=1024 * 1024)
             choices = raw.get("choices")
             if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                 raise ApiError(502, "inspect_missing_choices")
@@ -885,12 +981,8 @@ def model_source_proposal(goal: str, inventory: dict[str, Any],
             "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
             "messages": messages, "response_format": {"type": "json_object"},
         }
-        request = urllib.request.Request(
-            MODEL_ENDPOINT, data=json.dumps(payload).encode("utf-8"),
-            headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=300) as response:
-                raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
+            raw = call_model_provider(payload, timeout=300, max_response_bytes=4 * 1024 * 1024)
             choices = raw.get("choices")
             if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                 raise ApiError(502, "source_proposal_missing_choices")
@@ -994,11 +1086,8 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
         payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 8192,
             "reasoning_effort": reasoning_effort,
             "messages": messages, "response_format": {"type": "json_object"}}
-        req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
-                                     headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=300) as response:
-                raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
+            raw = call_model_provider(payload, timeout=300, max_response_bytes=4 * 1024 * 1024)
             choices = raw.get("choices")
             if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                 raise ApiError(502, "model_iteration_missing_choices")
