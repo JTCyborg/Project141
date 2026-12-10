@@ -15,10 +15,15 @@ SOURCES = (
     "os/agent/workspace.c",
     "os/agent/audit.h",
     "os/agent/audit.c",
-    "os/net/tcp.h",
-    "os/net/tcp.c",
-    "os/platform/virtio_net.h",
     "os/platform/pci.h",
+    "os/platform/ahci.h",
+    "os/platform/virtio_blk.h",
+    "os/platform/disk_inventory.h",
+    "os/platform/disk_inventory.c",
+    "os/storage/raw_journal.h",
+    "os/storage/raw_journal.c",
+    "os/storage/ahci_block.h",
+    "os/storage/audit_journal.h",
 )
 
 def main() -> int:
