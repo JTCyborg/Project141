@@ -108,14 +108,14 @@ run_case() {
     if [[ "${PROJECT141_ENABLE_STORAGE_JOURNAL_TEST:-0}" == "1" ]]; then
         if [[ "$journal_expect" == "format" ]]; then
             if ! grep -q "P141_JOURNAL_FORMAT_OK" "$log" ||
-               ! grep -q "P141_JOURNAL_INITIAL_COMMIT_OK records=0x1" "$log"; then
+               ! grep -Eq "P141_JOURNAL_INITIAL_COMMIT_OK records=0x0*1" "$log"; then
                 echo "$name: journal initial format/commit failed" >&2
                 cat "$log" >&2 || true
                 return 1
             fi
         else
-            if ! grep -q "P141_JOURNAL_RECOVERY_OK records=0x1" "$log" ||
-               ! grep -q "P141_JOURNAL_RECOVERY_COMMIT_OK records=0x2" "$log"; then
+            if ! grep -Eq "P141_JOURNAL_RECOVERY_OK records=0x0*1" "$log" ||
+               ! grep -Eq "P141_JOURNAL_RECOVERY_COMMIT_OK records=0x0*2" "$log"; then
                 echo "$name: journal recovery/commit failed" >&2
                 cat "$log" >&2 || true
                 return 1
