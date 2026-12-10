@@ -10,7 +10,7 @@ LIMINE_VERSION="12.11.3"
 LIMINE_SHA256="1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6"
 LIMINE_ARCHIVE="$TOOLS_DIR/limine-binary.tar.gz"
 
-for tool in clang ld.lld curl tar sha256sum xorriso make cc; do
+for tool in clang ld.lld curl tar sha256sum xorriso make cc python3; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Missing required tool: $tool" >&2; exit 1; }
 done
 
@@ -35,6 +35,8 @@ if [[ ! -x "$LIMINE_DIR/limine" ]]; then
 fi
 
 mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" "$BUILD_DIR/iso_root/EFI/BOOT"
+python3 "$ROOT/build/create_workspace.py" "$BUILD_DIR/agent-workspace.bin"
+cp "$BUILD_DIR/agent-workspace.bin" "$BUILD_DIR/iso_root/boot/agent-workspace.bin"
 COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
   -mno-red-zone -mcmodel=kernel -mgeneral-regs-only \
@@ -42,6 +44,7 @@ COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform" -I"$ROOT/os/net" -I"$ROOT/os/agent")
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/kernel/kernel.c" -o "$BUILD_DIR/obj/kernel.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/agent/agent.c" -o "$BUILD_DIR/obj/agent.o"
+clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/agent/workspace.c" -o "$BUILD_DIR/obj/workspace.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/pmm.c" -o "$BUILD_DIR/obj/pmm.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/vmm.c" -o "$BUILD_DIR/obj/vmm.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/heap.c" -o "$BUILD_DIR/obj/heap.o"
@@ -55,7 +58,7 @@ clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/dns.c" -o "$BUILD_
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/tcp.c" -o "$BUILD_DIR/obj/tcp.o"
 
 ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
-  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/agent.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/arp.o" "$BUILD_DIR/obj/ipv4.o" "$BUILD_DIR/obj/udp.o" "$BUILD_DIR/obj/dns.o" "$BUILD_DIR/obj/tcp.o" -o "$BUILD_DIR/kernel.elf"
+  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/agent.o" "$BUILD_DIR/obj/workspace.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/arp.o" "$BUILD_DIR/obj/ipv4.o" "$BUILD_DIR/obj/udp.o" "$BUILD_DIR/obj/dns.o" "$BUILD_DIR/obj/tcp.o" -o "$BUILD_DIR/kernel.elf"
 
 cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
 cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
