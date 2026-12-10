@@ -26,7 +26,7 @@ struct ahci_controller_info {
     struct ahci_port_info ports[AHCI_MAX_PORTS];
 };
 
-int ahci_init(const struct pci_device_info *device);
+int ahci_init(const struct pci_device_info *device, uint64_t hhdm_offset);
 const struct ahci_controller_info *ahci_get_info(void);
 
 #endif
