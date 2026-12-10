@@ -14,9 +14,20 @@ if not exist "agent\minisweagent_runner.py" (
   goto :fail
 )
 if not exist "agent\provider.json" if not exist "ai-server\provider.json" (
-  echo ERROR: no Mini-SWE-Agent provider profile was found.
-  echo Copy agent\provider.example.json to agent\provider.json and configure it.
-  goto :fail
+  if exist "agent\provider.example.json" (
+    echo No local provider profile found. Creating agent\provider.json
+    echo from the bundled default Ollama profile...
+    copy /Y "agent\provider.example.json" "agent\provider.json" >nul
+    if errorlevel 1 goto :fail
+  ) else if exist "ai-server\provider.example.json" (
+    echo No local provider profile found. Creating ai-server\provider.json
+    echo from the existing Project141 gateway profile...
+    copy /Y "ai-server\provider.example.json" "ai-server\provider.json" >nul
+    if errorlevel 1 goto :fail
+  ) else (
+    echo ERROR: provider example profile is missing from the repository.
+    goto :fail
+  )
 )
 where py >nul 2>nul
 if errorlevel 1 (
