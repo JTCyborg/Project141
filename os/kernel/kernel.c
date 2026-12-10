@@ -589,6 +589,8 @@ static char ollama_models[8][96];
 static uint32_t ollama_model_count;
 static uint32_t ollama_selected_model;
 static uint8_t ollama_models_loaded;
+static uint8_t ollama_model_selection_active;
+static uint8_t keyboard_extended_prefix;
 
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
@@ -755,7 +757,7 @@ static void fb_progress_init(void) {
     fb_progress(0, "NETWORK: WAITING FOR DHCP", label);
     fb_progress(1, "OLLAMA: WAITING FOR CONNECTION", label);
     fb_progress(2, "OLLAMA MODEL CATALOG: WAITING", label);
-    fb_progress(3, "SELECT MODEL WITH MODEL N", label);
+    fb_progress(3, "MODEL SELECT: ARROWS + ENTER OR DIGIT 1-8", label);
     fb_progress(6, "NATIVE AGENT - STEP / STATUS / TYPE / ID", label);
     fb_progress(19, "CURRENT TASK DETAILS", label);
     fb_progress(20, "TASK: NOT SELECTED", label);
@@ -867,11 +869,7 @@ static void console_execute(void) {
             console_message("USE MODEL 1..8");
         else {
             ollama_selected_model = index - 1u;
-            console_message(ollama_models[ollama_selected_model]);
-            serial_write("OLLAMA_MODEL_SELECTED name=");
-            serial_write(ollama_models[ollama_selected_model]);
-            serial_write("\n");
-            ollama_start_selected_model();
+            ollama_model_confirm("command");
         }
     } else if (command_equals(command_line, "CLEAR")) {
         fb_fill(0, fb.height - 112 * fb.scale, fb.width,
@@ -888,7 +886,39 @@ static void console_execute(void) {
 }
 
 static void keyboard_process_scancode(uint8_t scan) {
+    if (scan == 0xe0) {
+        keyboard_extended_prefix = 1;
+        return;
+    }
+    if (keyboard_extended_prefix) {
+        keyboard_extended_prefix = 0;
+        if ((scan & 0x80u) != 0) return;
+        if (!ollama_model_selection_active) return;
+        if (scan == 0x48 && ollama_selected_model != 0u) {
+            --ollama_selected_model;
+            ollama_model_menu_redraw();
+        } else if (scan == 0x50 &&
+                   ollama_selected_model + 1u < ollama_model_count) {
+            ++ollama_selected_model;
+            ollama_model_menu_redraw();
+        } else if (scan == 0x1c) {
+            ollama_model_confirm("arrows-enter");
+        }
+        return;
+    }
     if ((scan & 0x80) != 0) return;
+    if (ollama_model_selection_active) {
+        if (scan >= 0x02 && scan <= 0x09) {
+            uint32_t index = (uint32_t)(scan - 0x02u);
+            if (index < ollama_model_count) {
+                ollama_selected_model = index;
+                ollama_model_confirm("digit");
+            }
+        } else if (scan == 0x1c) {
+            ollama_model_confirm("enter");
+        }
+        return;
+    }
     if (scan == 0x1c) {
         console_execute();
         return;
@@ -1705,21 +1735,54 @@ static int ollama_parse_model_list(void) {
 
 static void ollama_render_model_list(void) {
     fb_progress(1, "OLLAMA API CONNECTED - MODEL CATALOG", rgb(95, 210, 160));
-    fb_progress(2, "SELECT WITH COMMAND: MODEL 1..8", rgb(170, 205, 238));
+    fb_progress(2, "ARROWS + ENTER TO SELECT / KEYS 1-8", rgb(170, 205, 238));
+    ollama_models_loaded = 1;
+    ollama_model_selection_active = 1;
+    ollama_selected_model = 0;
     for (uint32_t i = 0; i < ollama_model_count; ++i) {
         char line[128]; uint32_t n = 0;
-        line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
+        line[n++] = (i == ollama_selected_model) ? '>' : ' ';
+        line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
         for (uint32_t j = 0; ollama_models[i][j] && n + 1u < sizeof(line); ++j)
             line[n++] = ollama_models[i][j];
         line[n] = 0;
-        fb_progress(3u + i, line, rgb(95, 210, 160));
+        fb_progress(3u + i, line, (i == ollama_selected_model)
+            ? rgb(95, 210, 160) : rgb(170, 205, 238));
         serial_write("OLLAMA_MODEL index="); serial_u32(i + 1u);
         serial_write(" name="); serial_write(ollama_models[i]); serial_write("\n");
     }
-    ollama_models_loaded = 1;
     ai_tcp_stage = 5;
     serial_write("OLLAMA_MODEL_CATALOG_READY count=");
     serial_u32(ollama_model_count); serial_write("\n");
+}
+
+static void ollama_model_menu_redraw(void) {
+    if (!ollama_models_loaded) return;
+    for (uint32_t i = 0; i < ollama_model_count; ++i) {
+        char line[128]; uint32_t n = 0;
+        line[n++] = (i == ollama_selected_model) ? '>' : ' ';
+        line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
+        for (uint32_t j = 0; ollama_models[i][j] && n + 1u < sizeof(line); ++j)
+            line[n++] = ollama_models[i][j];
+        line[n] = 0;
+        fb_progress(3u + i, line, (i == ollama_selected_model)
+            ? rgb(95, 210, 160) : rgb(170, 205, 238));
+    }
+}
+
+static void ollama_model_confirm(const char *input_method) {
+    if (!ollama_models_loaded || ollama_selected_model >= ollama_model_count)
+        return;
+    ollama_model_selection_active = 0;
+    console_message(ollama_models[ollama_selected_model]);
+    serial_write("OLLAMA_MODEL_SELECTED index=");
+    serial_u32(ollama_selected_model + 1u);
+    serial_write(" name=");
+    serial_write(ollama_models[ollama_selected_model]);
+    serial_write(" input=");
+    serial_write(input_method);
+    serial_write("\n");
+    ollama_start_selected_model();
 }
 
 static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
