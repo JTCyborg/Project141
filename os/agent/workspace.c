@@ -5,15 +5,23 @@ static uint32_t file_count;
 static uint32_t total_size;
 
 static int path_valid(const char *path, uint32_t length) {
-    if (length == 0 || length >= AGENT_WORKSPACE_MAX_PATH) return 0;
-    if (length < 3 || path[0] != 'o' || path[1] != 's' || path[2] != '/')
-        return 0;
-    for (uint32_t i = 0; i < length; ++i) {
+    if (length < 5u || length >= AGENT_WORKSPACE_MAX_PATH) return 0;
+    if (path[0] != 'o' || path[1] != 's' || path[2] != '/') return 0;
+    uint8_t segment_has_character = 0;
+    for (uint32_t i = 3; i < length; ++i) {
         char c = path[i];
-        if (c == '\\' || c == ':' || c == 0) return 0;
+        if (c == '/') {
+            if (!segment_has_character) return 0;
+            segment_has_character = 0;
+            continue;
+        }
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+            return 0;
         if (c == '.' && i + 1u < length && path[i + 1u] == '.') return 0;
+        segment_has_character = 1;
     }
-    return 1;
+    return segment_has_character;
 }
 
 static int read_decimal(const uint8_t *data, uint32_t end,
@@ -144,4 +152,45 @@ int agent_workspace_replace(const char *path, const char *content, uint32_t size
         }
     }
     return 0;
+}
+
+int agent_workspace_put(const char *path, const char *content, uint32_t size) {
+    if (path == 0 || content == 0 || size > AGENT_WORKSPACE_MAX_FILE_SIZE)
+        return 0;
+    uint32_t path_length = 0;
+    while (path[path_length] != 0 &&
+           path_length < AGENT_WORKSPACE_MAX_PATH) ++path_length;
+    if (!path_valid(path, path_length)) return 0;
+    for (uint32_t i = 0; i < size; ++i)
+        if (content[i] == 0) return 0;
+
+    for (uint32_t i = 0; i < file_count; ++i) {
+        struct agent_workspace_file *file = &files[i];
+        uint32_t j = 0;
+        while (j < AGENT_WORKSPACE_MAX_PATH &&
+               file->path[j] == path[j] && path[j] != 0) ++j;
+        if (file->path[j] == 0 && path[j] == 0) {
+            uint32_t next_total = total_size - file->size + size;
+            if (next_total > AGENT_WORKSPACE_MAX_TOTAL_SIZE) return 0;
+            for (uint32_t k = 0; k < size; ++k)
+                file->content[k] = content[k];
+            file->content[size] = 0;
+            file->size = size;
+            total_size = next_total;
+            return 1;
+        }
+    }
+
+    if (file_count >= AGENT_WORKSPACE_MAX_FILES ||
+        size > AGENT_WORKSPACE_MAX_TOTAL_SIZE - total_size)
+        return 0;
+    struct agent_workspace_file *file = &files[file_count];
+    for (uint32_t i = 0; i < path_length; ++i) file->path[i] = path[i];
+    file->path[path_length] = 0;
+    for (uint32_t i = 0; i < size; ++i) file->content[i] = content[i];
+    file->content[size] = 0;
+    file->size = size;
+    ++file_count;
+    total_size += size;
+    return 1;
 }
