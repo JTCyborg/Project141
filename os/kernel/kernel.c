@@ -1108,6 +1108,40 @@ static uint16_t network_ai_build_plan_request(uint8_t *out,
 }
 
 
+
+static int network_text_equal(const char *a, const char *b) {
+    while (*a != 0 && *b != 0) {
+        if (*a++ != *b++) return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static uint16_t network_append_json_string(char *out, uint16_t pos,
+                                               uint16_t capacity,
+                                               const char *value) {
+    if (pos >= capacity) return 0;
+    out[pos++] = '"';
+    while (*value != 0) {
+        uint8_t ch = (uint8_t)*value++;
+        if (ch == '"' || ch == '\\') {
+            if ((uint32_t)pos + 2u >= capacity) return 0;
+            out[pos++] = '\\'; out[pos++] = (char)ch;
+        } else if (ch < 0x20u) {
+            if ((uint32_t)pos + 6u >= capacity) return 0;
+            static const char hex[] = "0123456789abcdef";
+            out[pos++] = '\\'; out[pos++] = 'u';
+            out[pos++] = '0'; out[pos++] = '0';
+            out[pos++] = hex[ch >> 4]; out[pos++] = hex[ch & 15u];
+        } else {
+            if ((uint32_t)pos + 2u >= capacity) return 0;
+            out[pos++] = (char)ch;
+        }
+    }
+    if (pos >= capacity) return 0;
+    out[pos++] = '"';
+    return pos;
+}
+
 static uint16_t network_ai_build_iteration_request(uint8_t *out,
                                                     uint16_t capacity) {
     if (!ai_task_received || ai_session_id[0] == 0 ||
@@ -1161,38 +1195,6 @@ static uint16_t network_ai_build_iteration_request(uint8_t *out,
     return (uint16_t)(h + body_length);
 }
 
-static int network_text_equal(const char *a, const char *b) {
-    while (*a != 0 && *b != 0) {
-        if (*a++ != *b++) return 0;
-    }
-    return *a == 0 && *b == 0;
-}
-
-static uint16_t network_append_json_string(char *out, uint16_t pos,
-                                               uint16_t capacity,
-                                               const char *value) {
-    if (pos >= capacity) return 0;
-    out[pos++] = '"';
-    while (*value != 0) {
-        uint8_t ch = (uint8_t)*value++;
-        if (ch == '"' || ch == '\\') {
-            if ((uint32_t)pos + 2u >= capacity) return 0;
-            out[pos++] = '\\'; out[pos++] = (char)ch;
-        } else if (ch < 0x20u) {
-            if ((uint32_t)pos + 6u >= capacity) return 0;
-            static const char hex[] = "0123456789abcdef";
-            out[pos++] = '\\'; out[pos++] = 'u';
-            out[pos++] = '0'; out[pos++] = '0';
-            out[pos++] = hex[ch >> 4]; out[pos++] = hex[ch & 15u];
-        } else {
-            if ((uint32_t)pos + 2u >= capacity) return 0;
-            out[pos++] = (char)ch;
-        }
-    }
-    if (pos >= capacity) return 0;
-    out[pos++] = '"';
-    return pos;
-}
 
 static uint16_t network_ai_build_task_request(uint8_t *out,
                                                uint16_t capacity) {
