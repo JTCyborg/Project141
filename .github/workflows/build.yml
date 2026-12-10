@@ -61,6 +61,9 @@ jobs:
           PROJECT141_ENABLE_STORAGE_JOURNAL_TEST: "1"
         run: bash tests/run-qemu-smoke.sh
 
+      - name: Test VirtIO network and DHCP under QEMU
+        run: bash tests/run-qemu-network-smoke.sh
+
       - name: Upload boot artifacts and serial logs
         if: always()
         uses: actions/upload-artifact@v4
