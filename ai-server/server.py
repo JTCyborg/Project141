@@ -113,7 +113,7 @@ def validate_plan(plan: Any) -> dict[str, Any]:
             "description": (
                 "Implement the RAM-only append-only audit trail as two complete "
                 "freestanding C11 source proposals: os/agent/audit.h and "
-                "os/agent/audit.c. Use a fixed-capacity 24-record static RAM array; "
+                "os/agent/audit.c. Use a fixed-capacity 64-record static RAM array; "
                 "never overwrite records when full. Each record stores sequence, "
                 "caller-supplied timestamp, event type, task ID, subject, status, "
                 "exit code, bounded content length, content hash, and content bytes. "
@@ -186,7 +186,7 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
             "objective": "Produce complete os/agent/audit.h and os/agent/audit.c implementing the bounded RAM-only append-only audit log.",
             "context": (
                 "Implement exactly two complete freestanding C11 files. Use a fixed "
-                "static array of 24 records; reject append when full and never overwrite. "
+                "static array of 64 records; reject append when full and never overwrite. "
                 "Records contain sequence, caller timestamp, event type, task ID, subject, "
                 "status, exit code, content length, deterministic content hash, and up to "
                 "a fixed bounded number of content bytes. Provide reset, append, count, "
@@ -200,7 +200,7 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
             ),
             "acceptance_criteria": [
                 "Return exactly os/agent/audit.h and os/agent/audit.c as complete files.",
-                "Use a fixed 24-record RAM array and reject overflow without overwriting.",
+                "Use a fixed 64-record RAM array and reject overflow without overwriting.",
                 "Validate all inputs before mutation and implement bounded deterministic hashing.",
                 "Provide reset, append, count, and indexed-read APIs with matching declarations.",
                 "Use only <stdint.h>; no disk, filesystem, heap, libc, or hardware operations."
@@ -546,7 +546,7 @@ Return exactly one JSON object:
 Implementation contract:
 - Create exactly os/agent/audit.h and os/agent/audit.c. Do not modify supplied files.
 - Freestanding C11, include only <stdint.h>; no libc, heap, filesystem, network, shell, or hardware-specific instructions.
-- Implement a fixed-capacity static RAM log with 24 records. Append-only means never overwrite old records; when full, reject new records and preserve existing entries.
+- Implement a fixed-capacity static RAM log with 64 records. Append-only means never overwrite old records; when full, reject new records and preserve existing entries.
 - Each record captures sequence number, caller-supplied monotonic timestamp, event type, task ID, subject, status, exit code, bounded content bytes, content length, and content hash.
 - Support task identity, verified source findings, accepted/rejected RAM-only proposals, and bounded build/test outcomes through a typed append API.
 - Validate pointers, event type, string lengths, content length, and status before appending. Reject invalid input without changing the log.
@@ -567,7 +567,7 @@ def deterministic_audit_source_proposal() -> dict[str, Any]:
 
 #include <stdint.h>
 
-#define AUDIT_MAX_RECORDS 24u
+#define AUDIT_MAX_RECORDS 64u
 #define AUDIT_TASK_ID_CAPACITY 48u
 #define AUDIT_SUBJECT_CAPACITY 96u
 #define AUDIT_CONTENT_CAPACITY 128u
