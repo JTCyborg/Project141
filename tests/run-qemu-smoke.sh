@@ -37,10 +37,13 @@ fi
 }
 
 mkdir -p "$LOG_DIR"
-# A disposable, unpartitioned disk image is used only to exercise PCI discovery.
-# The kernel currently performs inventory only; no sector writes are issued.
-STORAGE_TEST_DISK="$LOG_DIR/storage-test.raw"
-truncate -s 16M "$STORAGE_TEST_DISK"
+# Two independent disposable, unpartitioned images are used to exercise both
+# storage transports. QEMU cannot acquire a writable lock on one image twice.
+# The kernel currently performs inventory/read-only probes; no sector writes.
+VIRTIO_TEST_DISK="$LOG_DIR/virtio-storage-test.raw"
+AHCI_TEST_DISK="$LOG_DIR/ahci-storage-test.raw"
+truncate -s 16M "$VIRTIO_TEST_DISK"
+truncate -s 16M "$AHCI_TEST_DISK"
 run_case() {
     local name="$1"
     shift
@@ -49,10 +52,10 @@ run_case() {
     set +e
     timeout --kill-after=2s 8s qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
         -display none -vga std -serial "file:$log" -monitor none -no-reboot -no-shutdown \
-        -drive "if=none,id=storage_test,format=raw,file=$STORAGE_TEST_DISK" \
-        -device virtio-blk-pci,disable-modern=on,drive=storage_test \
+        -drive "if=none,id=virtio_test,format=raw,file=$VIRTIO_TEST_DISK" \
+        -device virtio-blk-pci,disable-modern=on,drive=virtio_test \
         -device ich9-ahci,id=ahci \
-        -drive "if=none,id=ahci_test,format=raw,file=$STORAGE_TEST_DISK" \
+        -drive "if=none,id=ahci_test,format=raw,file=$AHCI_TEST_DISK" \
         -device ide-hd,drive=ahci_test,bus=ahci.0 "$@"
     local status=$?
     set -e
