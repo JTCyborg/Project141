@@ -121,6 +121,55 @@ int agent_plan_block(uint32_t index) {
     return 1;
 }
 
+
+static uint64_t plan_fingerprint(void) {
+    uint64_t hash = 1469598103934665603ull;
+    for (uint32_t i = 0; i < plan_count; ++i) {
+        const char *fields[3] = {plan[i].id, plan[i].kind, plan[i].description};
+        for (uint32_t field = 0; field < 3u; ++field) {
+            const char *p = fields[field];
+            while (*p) {
+                hash ^= (uint8_t)*p++;
+                hash *= 1099511628211ull;
+            }
+            hash ^= 0xffu;
+            hash *= 1099511628211ull;
+        }
+    }
+    hash ^= plan_count;
+    hash *= 1099511628211ull;
+    return hash;
+}
+
+int agent_plan_export_state(uint64_t *fingerprint, uint8_t *states,
+                            uint32_t capacity, uint32_t *count) {
+    if (!plan_finalized || !fingerprint || !states || !count ||
+        capacity < plan_count)
+        return 0;
+    *fingerprint = plan_fingerprint();
+    *count = plan_count;
+    for (uint32_t i = 0; i < plan_count; ++i)
+        states[i] = plan[i].state;
+    return 1;
+}
+
+int agent_plan_import_state(uint64_t fingerprint, const uint8_t *states,
+                            uint32_t count) {
+    if (!plan_finalized || !states || count != plan_count ||
+        fingerprint != plan_fingerprint())
+        return 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t state = states[i];
+        if (state < AGENT_STEP_READY || state > AGENT_STEP_BLOCKED)
+            return 0;
+    }
+    /* Validate the whole snapshot before mutating any live plan state. */
+    for (uint32_t i = 0; i < count; ++i)
+        plan[i].state = states[i] == AGENT_STEP_CLAIMED ?
+                        AGENT_STEP_READY : states[i];
+    return 1;
+}
+
 uint32_t agent_plan_count(void) {
     return plan_count;
 }
