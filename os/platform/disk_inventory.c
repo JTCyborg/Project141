@@ -81,8 +81,11 @@ int disk_inventory_analyze(const uint8_t sector0[DISK_INVENTORY_SECTOR_SIZE],
             result->gpt_first_usable_lba <= result->gpt_last_usable_lba &&
             result->gpt_last_usable_lba < result->gpt_backup_lba &&
             result->gpt_entries_lba >= 2u &&
+            result->gpt_entries_lba <= result->gpt_first_usable_lba &&
             result->gpt_entries_lba < result->gpt_backup_lba &&
             entries_valid &&
+            entry_sectors <= result->gpt_first_usable_lba -
+                             result->gpt_entries_lba &&
             entry_sectors <= result->gpt_backup_lba -
                              result->gpt_entries_lba);
     }
