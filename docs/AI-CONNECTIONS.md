@@ -25,8 +25,8 @@ In the provider catalogue, use Up/Down to inspect the six registered providers, 
 
 ## Current implementation boundary
 
-This screen is a native provider/API catalogue, not yet a persistent connection editor. The active runtime still connects only to the configured Ollama LAN endpoint and discovers its models through the real Ollama API.
+The screen is a native runtime connection editor. Select a provider with Up/Down, press `E`, choose Host/IP, Port, Model ID, or API Key with Up/Down, then press Enter and type the value. Enter applies the value; Esc cancels the value edit or leaves edit mode. API keys are masked on screen. The editor supports DNS names for cloud profiles; the active Ollama transport currently requires an IPv4 address. Profile values exist in RAM only and are reset at reboot.
 
 The other five provider definitions describe their real API hosts, authentication methods, model-catalog endpoints, and chat endpoints. They are deliberately not marked connected: native HTTPS/TLS, certificate-chain and hostname verification, trusted time, secure runtime credential entry, and provider-specific request/response adapters are not yet integrated. Selecting a cloud provider therefore sends no request and does not silently fall back to Ollama.
 
-No API keys are stored in the kernel, configuration files, serial logs, workspace, or Git. A future credential editor must use an encrypted credential store; plaintext persistent API keys are not acceptable.
+The API key entered in the editor is kept only in the runtime profile in RAM. It is not printed, logged, copied to the workspace, or committed to Git. It is lost on reboot. Persistent profile storage and credentials remain blocked until an encrypted credential store and unlock flow are implemented.
