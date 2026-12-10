@@ -591,6 +591,11 @@ static uint8_t ai_plan_requested;
 static uint8_t ai_plan_received;
 static uint8_t ai_task_requested;
 static uint8_t ai_task_received;
+static uint8_t ai_iteration_requested;
+static uint8_t ai_iteration_received;
+static char ai_iteration_summary[512];
+static uint32_t ai_iteration_file_count;
+static uint8_t ai_iteration_request[32768];
 static uint32_t ai_selected_step_index;
 static char ai_task_id[32];
 static char ai_task_kind[32];
@@ -1103,6 +1108,59 @@ static uint16_t network_ai_build_plan_request(uint8_t *out,
 }
 
 
+static uint16_t network_ai_build_iteration_request(uint8_t *out,
+                                                    uint16_t capacity) {
+    if (!ai_task_received || ai_session_id[0] == 0 ||
+        ai_session_token[0] == 0 || capacity < 1024u) return 0;
+    uint16_t body_start = 256u, n = body_start;
+    n = network_append_text((char *)out, n, "{\"session_id\":");
+    n = network_append_json_string((char *)out, n, capacity, ai_session_id);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n, ",\"session_token\":");
+    n = network_append_json_string((char *)out, n, capacity, ai_session_token);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n, ",\"goal\":");
+    char goal[4096]; uint16_t g = 0;
+    g = network_append_text(goal, g, ai_task_objective);
+    g = network_append_text(goal, g, "\n\n");
+    g = network_append_text(goal, g, ai_task_context);
+    if (g + 1u >= sizeof(goal)) return 0;
+    goal[g] = 0;
+    n = network_append_json_string((char *)out, n, capacity, goal);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n, ",\"workspace_manifest\":[");
+    if (!n) return 0;
+    for (uint32_t i = 0; i < agent_workspace_count(); ++i) {
+        const struct agent_workspace_file *file = agent_workspace_get(i);
+        if (!file || file->size > AGENT_WORKSPACE_MAX_FILE_SIZE) return 0;
+        if (i) { if (n + 1u >= capacity) return 0; out[n++] = ','; }
+        n = network_append_text((char *)out, n, "{\"path\":");
+        n = network_append_json_string((char *)out, n, capacity, file->path);
+        if (!n) return 0;
+        n = network_append_text((char *)out, n, ",\"content\":");
+        if (!n) return 0;
+        n = network_append_json_string((char *)out, n, capacity, file->content);
+        if (!n) return 0;
+        n = network_append_text((char *)out, n, "}");
+        if (!n) return 0;
+    }
+    n = network_append_text((char *)out, n, "]}");
+    if (!n || n <= body_start) return 0;
+    uint16_t body_length = (uint16_t)(n - body_start);
+    char header[256]; uint16_t h = 0;
+    h = network_append_text(header, h,
+        "POST /v1/agent/iteration HTTP/1.1\r\n"
+        "Host: 10.0.2.2:8787\r\nContent-Type: application/json\r\n"
+        "Content-Length: ");
+    h = network_append_decimal(header, h, body_length);
+    h = network_append_text(header, h, "\r\nConnection: close\r\n\r\n");
+    if ((uint32_t)h + body_length > capacity) return 0;
+    for (uint32_t i = body_length; i > 0; --i)
+        out[h + i - 1u] = out[body_start + i - 1u];
+    for (uint32_t i = 0; i < h; ++i) out[i] = (uint8_t)header[i];
+    return (uint16_t)(h + body_length);
+}
+
 static int network_text_equal(const char *a, const char *b) {
     while (*a != 0 && *b != 0) {
         if (*a++ != *b++) return 0;
@@ -1319,7 +1377,12 @@ static void network_poll(void) {
                             task_request, sizeof(task_request));
                         request = task_request;
                     }
-                    int request_result = network_tcp_send(
+                    if (ai_tcp_stage == 4) {
+                        request_length = network_ai_build_iteration_request(
+                            ai_iteration_request, sizeof(ai_iteration_request));
+                        request = ai_iteration_request;
+                    }
+                    int request_result = network_tcp_send_stream(
                         gateway_mac, network_config.address,
                         network_config.gateway, ai_tcp_local_port, 8787,
                         ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
@@ -1338,10 +1401,16 @@ static void network_poll(void) {
                             ai_plan_requested = 1;
                             fb_progress(3, "AI PLAN: REQUEST SENT - WAITING FOR MODEL", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_PLAN_REQUEST_TX\n");
-                        } else {
+                        } else if (ai_tcp_stage == 3) {
                             ai_task_requested = 1;
                             fb_progress(20, "AI TASK: REQUEST SENT", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_TASK_REQUEST_TX\n");
+                        } else {
+                            ai_iteration_requested = 1;
+                            fb_progress(23, "AI ITERATION: SOURCE SNAPSHOT SENT", rgb(235, 190, 90));
+                            serial_write("AI_GATEWAY_HTTP_ITERATION_REQUEST_TX bytes=");
+                            serial_hex(request_length);
+                            serial_write("\n");
                         }
                     }
                 } else if ((flags & NETWORK_TCP_RST) != 0) {
@@ -1577,6 +1646,19 @@ static void network_poll(void) {
                         ai_tcp_syn_sent = 0;
                         ai_tcp_local_port = 49155;
                         ai_tcp_remote_sequence = 0;
+                        ai_http_response_length = 0;
+                        for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+                            ai_http_response[i] = 0;
+                        network_ai_tcp_connect();
+                    } else if ((flags & NETWORK_TCP_FIN) != 0 &&
+                               ai_tcp_stage == 3 && ai_task_received &&
+                               !ai_iteration_requested) {
+                        ai_tcp_stage = 4;
+                        ai_tcp_connected = 0;
+                        ai_tcp_syn_sent = 0;
+                        ai_tcp_local_port = 49156;
+                        ai_tcp_remote_sequence = 0;
+                        ai_tcp_local_sequence = 0x14100010u;
                         ai_http_response_length = 0;
                         for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
                             ai_http_response[i] = 0;
