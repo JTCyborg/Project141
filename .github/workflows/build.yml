@@ -45,6 +45,7 @@ jobs:
       - name: Build x86-64 kernel and hybrid boot ISO
         env:
           PROJECT141_ENABLE_AHCI_WRITE_TEST: "1"
+          PROJECT141_ENABLE_STORAGE_JOURNAL_TEST: "1"
         run: make
 
       - name: Verify kernel ELF
@@ -56,6 +57,7 @@ jobs:
       - name: Boot test under legacy BIOS and UEFI
         env:
           PROJECT141_ENABLE_AHCI_WRITE_TEST: "1"
+          PROJECT141_ENABLE_STORAGE_JOURNAL_TEST: "1"
         run: bash tests/run-qemu-smoke.sh
 
       - name: Upload boot artifacts and serial logs
