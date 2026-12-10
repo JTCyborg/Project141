@@ -47,9 +47,10 @@ clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/memory/heap.c" -o "$BUILD_DIR/obj/heap.
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/acpi.c" -o "$BUILD_DIR/obj/acpi.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/pci.c" -o "$BUILD_DIR/obj/pci.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/virtio_net.c" -o "$BUILD_DIR/obj/virtio_net.o"
+clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/arp.c" -o "$BUILD_DIR/obj/arp.o"
 
 ld.lld -nostdlib -static --build-id=none -z max-page-size=0x1000 \
-  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" -o "$BUILD_DIR/kernel.elf"
+  -T "$ROOT/os/kernel/linker.ld" "$BUILD_DIR/obj/kernel.o" "$BUILD_DIR/obj/pmm.o" "$BUILD_DIR/obj/vmm.o" "$BUILD_DIR/obj/heap.o" "$BUILD_DIR/obj/acpi.o" "$BUILD_DIR/obj/pci.o" "$BUILD_DIR/obj/virtio_net.o" "$BUILD_DIR/obj/arp.o" -o "$BUILD_DIR/kernel.elf"
 
 cp "$BUILD_DIR/kernel.elf" "$BUILD_DIR/iso_root/boot/kernel.elf"
 cp "$ROOT/bootstrap/limine.conf" "$BUILD_DIR/iso_root/limine.conf"
