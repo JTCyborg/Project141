@@ -62,8 +62,7 @@ int p141_ai_connection_validate(const struct p141_ai_connection *connection) {
 
     const struct p141_ai_provider_definition *definition =
         p141_ai_provider_get(connection->provider);
-    if (definition->tls_required && (!connection->use_tls ||
-                                     connection->port != 443u))
+    if (definition->tls_required && !connection->use_tls)
         return 0;
     if (!definition->tls_required && connection->use_tls) return 0;
     if (definition->auth != P141_AI_AUTH_NONE && key_length == 0u) return 0;
