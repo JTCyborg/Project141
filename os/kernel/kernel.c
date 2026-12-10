@@ -2939,6 +2939,7 @@ void _start(void) {
     serial_write("PROJECT141 BOOT | kernel entered | architecture=x86_64\n");
     serial_write("============================================================\n");
     serial_write("[BOOT] Limine handoff: OK\n");
+    serial_write("PROJECT141_BOOT_OK\n");
     pic_remap_and_unmask();
     pit_init_100hz();
     serial_write("PIC_IRQ0_IRQ1_READY; PIT=100Hz; PS2 keyboard IRQ enabled\n");
