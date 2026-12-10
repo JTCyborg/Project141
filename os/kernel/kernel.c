@@ -2417,6 +2417,10 @@ static void network_poll(void) {
                         request_length = ollama_build_chat_request(
                             ai_ollama_chat_request, sizeof(ai_ollama_chat_request));
                         request = ai_ollama_chat_request;
+                    } else if (ai_tcp_stage == 7) {
+                        request_length = ollama_build_task_chat_request(
+                            ai_ollama_chat_request, sizeof(ai_ollama_chat_request));
+                        request = ai_ollama_chat_request;
                     }
                     if (ai_tcp_stage == 2) {
                         request_length = network_ai_build_plan_request(
@@ -2452,6 +2456,10 @@ static void network_poll(void) {
                             serial_write("OLLAMA_HTTP_MODEL_CATALOG_REQUEST_TX\n");
                         else if (ai_tcp_stage == 6) {
                             serial_write("OLLAMA_HTTP_CHAT_REQUEST_TX bytes=");
+                            serial_hex(request_length);
+                            serial_write("\n");
+                        } else if (ai_tcp_stage == 7) {
+                            serial_write("AI_NATIVE_TASK_CHAT_REQUEST_TX bytes=");
                             serial_hex(request_length);
                             serial_write("\n");
                         } else if (ai_tcp_stage == 1)
@@ -2662,6 +2670,21 @@ static void network_poll(void) {
                             ai_tcp_stage = 5;
                             ai_tcp_connected = 0;
                             ai_tcp_syn_sent = 0;
+                        } else if (ai_tcp_stage == 7) {
+                            if (ollama_accept_task_result()) {
+                                serial_write("AI_NATIVE_TASK_RESULT_ACCEPTED\n");
+                            } else {
+                                serial_write("AI_NATIVE_TASK_RESULT_REJECTED id=");
+                                if (ai_active_job.step) serial_write(ai_active_job.step->id);
+                                serial_write("\n");
+                                if (ai_active_job.step)
+                                    (void)agent_plan_complete(ai_active_job.index, 0);
+                                serial_agent_progress("TASK_FAILED");
+                            }
+                            ai_tcp_stage = 5;
+                            ai_tcp_connected = 0;
+                            ai_tcp_syn_sent = 0;
+                            ollama_run_native_dispatcher();
                         }
                         if (ai_tcp_stage == 0 && !ollama_models_loaded) {
                             if (ollama_parse_model_list()) {
