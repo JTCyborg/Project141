@@ -94,10 +94,18 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
-    if ! grep -q "AHCI_LBA8_WRITE_READ_OK bytes=0x200" "$log"; then
-        echo "$name: AHCI SATA write/read verification failed on disposable test image" >&2
-        cat "$log" >&2 || true
-        return 1
+    if [[ "${PROJECT141_ENABLE_AHCI_WRITE_TEST:-0}" == "1" ]]; then
+        if ! grep -q "AHCI_LBA8_WRITE_READ_OK bytes=0x200" "$log"; then
+            echo "$name: AHCI SATA write/read verification failed on disposable test image" >&2
+            cat "$log" >&2 || true
+            return 1
+        fi
+    else
+        if ! grep -q "AHCI_WRITE_TEST_SKIPPED reason=build-disabled" "$log"; then
+            echo "$name: default build did not keep AHCI writes disabled" >&2
+            cat "$log" >&2 || true
+            return 1
+        fi
     fi
     if ! grep -q "VIRTIO_BLOCK_READY" "$log"; then
         echo "$name: VirtIO block driver did not initialize" >&2
