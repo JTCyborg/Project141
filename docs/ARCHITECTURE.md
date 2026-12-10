@@ -76,24 +76,27 @@ must not become a substitute for the native agent.
 - DHCP, ARP, IPv4 and TCP path used by the Ollama connection.
 - Direct HTTP request to Ollama `/api/tags`.
 - JSON parsing and display/logging of discovered model names.
-- RAM-only `MODEL N` selection.
+- RAM-only `MODEL N` selection that starts the selected model's chat request.
+- Non-streaming Ollama `/api/chat` request construction.
+- Extraction of `message.content`, bounded JSON plan parsing and handoff to
+  the native task queue (source implementation; QEMU verification pending).
 - Native workspace, task queue and audit/journal building blocks.
 
-The QEMU serial log confirms that the kernel can reach Ollama and retrieve its
-model catalog. Model inference through `/api/chat`, persistent endpoint/model
-configuration, and the complete autonomous build/test loop are not yet
-implemented or verified.
+The earlier QEMU serial log confirms model-catalog retrieval. The new chat
+inference and plan handoff still require a fresh build and live QEMU test.
+Native task execution, source patch application, persistent endpoint/model
+configuration and the autonomous build/test loop are not yet implemented.
 
 ## 5. Next milestones
 
-1. Implement and test the Ollama `/api/chat` request and response parser.
-2. Connect the response to the native task planner and workspace.
-3. Implement safe native patch application and allow-listed build/test jobs.
-4. Persist server address, port and selected model in Project141 configuration.
-5. Add reconnect, checkpoint and recovery behavior.
-6. Replace temporary Limine integration with the maintained Project141
-   bootstrap/loader.
-7. Validate on physical hardware only after QEMU tests are stable.
+1. Build and verify the `/api/chat` request and response path in QEMU.
+2. Implement a native bounded executor for supported task kinds.
+3. Implement validated source proposals and workspace patch application.
+4. Add allow-listed build/test jobs and audit/checkpoint integration.
+5. Persist server address, port and selected model in Project141 configuration.
+6. Add reconnect, checkpoint and recovery behavior.
+7. Replace temporary Limine integration with the maintained Project141
+   bootstrap/loader; validate physical hardware only after QEMU is stable.
 
 ## 6. Security and data safety
 
