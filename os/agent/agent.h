@@ -36,6 +36,7 @@ int agent_plan_export_state(uint64_t *fingerprint, uint8_t *states,
                             uint32_t capacity, uint32_t *count);
 int agent_plan_import_state(uint64_t fingerprint, const uint8_t *states,
                             uint32_t count);
+const struct agent_plan_step *agent_plan_get(uint32_t index);
 uint32_t agent_plan_count(void);
 uint32_t agent_plan_count_state(enum agent_step_state state);
 
