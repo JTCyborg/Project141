@@ -326,15 +326,30 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
     for index, entry in enumerate(manifest, start=1):
         path = entry["path"]
         content = entry["content"]
+        file_guidance = (
+            "For a C header, enumerate public macros, constants, structs, and function "
+            "prototypes; quote each declaration exactly. "
+            if path.endswith(".h") else
+            "For a C source file, identify defined functions and quote their signatures, "
+            "then identify concrete input checks, packet fields, state transitions, and "
+            "return conditions using exact source fragments. Do not infer behavior beyond "
+            "the quoted statements. "
+            if path.endswith(".c") else
+            "Identify concrete declarations, data fields, and control flow using exact "
+            "source fragments. "
+        )
         prompt = (
             "Inspect only the supplied file. Return JSON with exactly one key: "
             "{\"findings\":[{\"claim\":\"precise factual claim\","
             "\"evidence\":\"exact contiguous quotation from supplied file\"}]}. "
-            "Every evidence value must be copied verbatim, including case and punctuation. "
-            "Use short quotations that directly support each claim. If no claim can be "
-            "proven, return an empty findings array. Do not return free-form summaries, "
-            "line numbers, assumptions, proposed changes, or claims about other files. "
-            "The gateway will independently verify every quotation."
+            "Every evidence value must be copied verbatim, including case, whitespace, "
+            "and punctuation. Produce 2 to 8 concise findings when the file contains "
+            "enough evidence; do not return an empty array merely because behavior is "
+            "complex. " + file_guidance +
+            "Prefer one claim per declaration or function. Evidence must be a short, "
+            "contiguous source excerpt that directly supports its claim. Do not return "
+            "free-form summaries, line numbers, assumptions, proposed changes, or claims "
+            "about other files. The gateway independently verifies every quotation."
         )
         user = (
             "PROJECT TASK:\n" + goal.strip() +
