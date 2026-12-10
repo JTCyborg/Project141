@@ -1872,9 +1872,15 @@ static void network_poll(void) {
                         ai_tcp_stage = 4;
                         ai_tcp_connected = 0;
                         ai_tcp_syn_sent = 0;
-                        ai_tcp_local_port = 49156;
+                        /* Give every plan step a fresh TCP 4-tuple and ISN.
+                         * The minimal stack does not implement TIME_WAIT, so
+                         * reusing the iteration port can collide with the
+                         * previous connection at the gateway/NAT. */
+                        ai_tcp_local_port = (uint16_t)(49200u +
+                            ai_selected_step_index);
                         ai_tcp_remote_sequence = 0;
-                        ai_tcp_local_sequence = 0x14100010u;
+                        ai_tcp_local_sequence = 0x14110010u +
+                            (ai_selected_step_index * 0x100u);
                         ai_http_response_length = 0;
                         for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
                             ai_http_response[i] = 0;
