@@ -2349,7 +2349,19 @@ static void ai_provider_confirm(const char *input_method) {
     static const char *ids[6] = {
         "OLLAMA", "GEMINI", "GROQ", "OPENROUTER", "OPENAI", "ANTHROPIC"
     };
-    if (!ai_provider_selection_active || ai_provider_selected_index >= 6u) return;
+    ai_connections_init();
+    if (!ai_provider_selection_active ||
+        ai_provider_selected_index >= P141_AI_PROVIDER_COUNT) return;
+    if (!p141_ai_connection_validate(&ai_connections[ai_provider_selected_index])) {
+        fb_progress(1, "CONNECTION PROFILE INCOMPLETE OR INVALID",
+                    rgb(240, 110, 110));
+        fb_progress(2, "PRESS E TO EDIT HOST, PORT, MODEL AND API KEY",
+                    rgb(235, 190, 90));
+        serial_write("AI_PROVIDER_PROFILE_INVALID provider=");
+        serial_write(ids[ai_provider_selected_index]);
+        serial_write("\n");
+        return;
+    }
     const char *id = ids[ai_provider_selected_index];
     uint32_t n = 0;
     while (id[n] && n + 1u < sizeof(ai_provider_id)) {
@@ -2472,10 +2484,14 @@ static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
     if (!n || n <= 256u) return 0;
     uint16_t body_length = (uint16_t)(n - 256u);
     char header[256]; uint16_t h = 0;
+    ai_connections_init();
     h = network_append_text(header, h,
-        "POST /api/chat HTTP/1.1\r\n"
-        "Host: 192.168.1.133:11434\r\n"
-        "Content-Type: application/json\r\n"
+        "POST /api/chat HTTP/1.1\r\nHost: ");
+    h = network_append_text(header, h, ai_connections[P141_AI_OLLAMA].host);
+    h = network_append_text(header, h, ":");
+    h = network_append_decimal(header, h, ollama_server_port);
+    h = network_append_text(header, h,
+        "\r\nContent-Type: application/json\r\n"
         "Accept: application/json\r\n"
         "Content-Length: ");
     h = network_append_decimal(header, h, body_length);
