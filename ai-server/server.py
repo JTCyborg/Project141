@@ -559,6 +559,221 @@ Implementation contract:
 If unable to complete safely, return a non-empty summary and files=[]. Never claim a source proposal was produced unless both required files are present."""
 
 
+
+def deterministic_audit_source_proposal() -> dict[str, Any]:
+    """Return a reviewed, fixed audit-log implementation if the small model fails."""
+    header = """#ifndef PROJECT141_AUDIT_H
+#define PROJECT141_AUDIT_H
+
+#include <stdint.h>
+
+#define AUDIT_MAX_RECORDS 24u
+#define AUDIT_TASK_ID_CAPACITY 48u
+#define AUDIT_SUBJECT_CAPACITY 96u
+#define AUDIT_CONTENT_CAPACITY 128u
+
+enum audit_event_type {
+    AUDIT_EVENT_TASK_IDENTITY = 1,
+    AUDIT_EVENT_SOURCE_FINDING = 2,
+    AUDIT_EVENT_RAM_PROPOSAL_ACCEPTED = 3,
+    AUDIT_EVENT_RAM_PROPOSAL_REJECTED = 4,
+    AUDIT_EVENT_BUILD_OUTCOME = 5,
+    AUDIT_EVENT_TEST_OUTCOME = 6
+};
+
+enum audit_status {
+    AUDIT_STATUS_PENDING = 1,
+    AUDIT_STATUS_SUCCESS = 2,
+    AUDIT_STATUS_FAILURE = 3,
+    AUDIT_STATUS_REJECTED = 4
+};
+
+enum audit_result {
+    AUDIT_OK = 0,
+    AUDIT_ERROR_INVALID = -1,
+    AUDIT_ERROR_FULL = -2,
+    AUDIT_ERROR_RANGE = -3
+};
+
+struct audit_record {
+    uint64_t sequence;
+    uint64_t timestamp;
+    enum audit_event_type event_type;
+    char task_id[AUDIT_TASK_ID_CAPACITY];
+    char subject[AUDIT_SUBJECT_CAPACITY];
+    enum audit_status status;
+    int32_t exit_code;
+    uint32_t content_length;
+    uint32_t content_hash;
+    uint8_t content[AUDIT_CONTENT_CAPACITY];
+};
+
+void audit_reset(void);
+int audit_append(uint64_t timestamp,
+                 enum audit_event_type event_type,
+                 const char *task_id,
+                 const char *subject,
+                 enum audit_status status,
+                 int32_t exit_code,
+                 const uint8_t *content,
+                 uint32_t content_length);
+uint32_t audit_count(void);
+int audit_read(uint32_t index, struct audit_record *record);
+
+#endif
+"""
+    source = """#include "audit.h"
+
+static struct audit_record audit_records[AUDIT_MAX_RECORDS];
+static uint32_t audit_used;
+static uint64_t audit_next_sequence = 1u;
+
+static uint32_t audit_string_length(const char *value, uint32_t capacity)
+{
+    uint32_t length;
+    if (value == 0) {
+        return capacity;
+    }
+    for (length = 0u; length < capacity; ++length) {
+        if (value[length] == '\\\\0') {
+            return length;
+        }
+    }
+    return capacity;
+}
+
+static uint32_t audit_content_hash(const uint8_t *data, uint32_t length)
+{
+    uint32_t hash = 2166136261u;
+    uint32_t index;
+    for (index = 0u; index < length; ++index) {
+        hash ^= (uint32_t)data[index];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static int audit_event_valid(enum audit_event_type event_type)
+{
+    return event_type >= AUDIT_EVENT_TASK_IDENTITY &&
+           event_type <= AUDIT_EVENT_TEST_OUTCOME;
+}
+
+static int audit_status_valid(enum audit_status status)
+{
+    return status >= AUDIT_STATUS_PENDING &&
+           status <= AUDIT_STATUS_REJECTED;
+}
+
+void audit_reset(void)
+{
+    uint32_t index;
+    uint32_t byte;
+    uint8_t *raw = (uint8_t *)audit_records;
+    for (byte = 0u; byte < (uint32_t)sizeof(audit_records); ++byte) {
+        raw[byte] = 0u;
+    }
+    audit_used = 0u;
+    audit_next_sequence = 1u;
+    (void)index;
+}
+
+int audit_append(uint64_t timestamp,
+                 enum audit_event_type event_type,
+                 const char *task_id,
+                 const char *subject,
+                 enum audit_status status,
+                 int32_t exit_code,
+                 const uint8_t *content,
+                 uint32_t content_length)
+{
+    struct audit_record record;
+    uint32_t task_length;
+    uint32_t subject_length;
+    uint32_t index;
+
+    task_length = audit_string_length(task_id, AUDIT_TASK_ID_CAPACITY);
+    subject_length = audit_string_length(subject, AUDIT_SUBJECT_CAPACITY);
+    if (task_length == 0u || task_length >= AUDIT_TASK_ID_CAPACITY ||
+        subject_length == 0u || subject_length >= AUDIT_SUBJECT_CAPACITY ||
+        !audit_event_valid(event_type) || !audit_status_valid(status) ||
+        content_length > AUDIT_CONTENT_CAPACITY ||
+        (content_length != 0u && content == 0)) {
+        return AUDIT_ERROR_INVALID;
+    }
+    if (audit_used >= AUDIT_MAX_RECORDS) {
+        return AUDIT_ERROR_FULL;
+    }
+    if (audit_next_sequence == 0u) {
+        return AUDIT_ERROR_RANGE;
+    }
+
+    record.sequence = audit_next_sequence;
+    record.timestamp = timestamp;
+    record.event_type = event_type;
+    record.status = status;
+    record.exit_code = exit_code;
+    record.content_length = content_length;
+    record.content_hash = audit_content_hash(content, content_length);
+    for (index = 0u; index < AUDIT_TASK_ID_CAPACITY; ++index) {
+        record.task_id[index] = '\\\\0';
+    }
+    for (index = 0u; index < AUDIT_SUBJECT_CAPACITY; ++index) {
+        record.subject[index] = '\\\\0';
+    }
+    for (index = 0u; index < AUDIT_CONTENT_CAPACITY; ++index) {
+        record.content[index] = 0u;
+    }
+    for (index = 0u; index < task_length; ++index) {
+        record.task_id[index] = task_id[index];
+    }
+    for (index = 0u; index < subject_length; ++index) {
+        record.subject[index] = subject[index];
+    }
+    for (index = 0u; index < content_length; ++index) {
+        record.content[index] = content[index];
+    }
+
+    audit_records[audit_used] = record;
+    ++audit_used;
+    ++audit_next_sequence;
+    return AUDIT_OK;
+}
+
+uint32_t audit_count(void)
+{
+    return audit_used;
+}
+
+int audit_read(uint32_t index, struct audit_record *record)
+{
+    if (record == 0) {
+        return AUDIT_ERROR_INVALID;
+    }
+    if (index >= audit_used) {
+        return AUDIT_ERROR_RANGE;
+    }
+    *record = audit_records[index];
+    return AUDIT_OK;
+}
+"""
+    result = {
+        "summary": (
+            "The model did not return both required files. The gateway supplied its "
+            "fixed, bounded audit-log fallback: 24 append-only volatile RAM records, "
+            "validated inputs, deterministic FNV-1a content hashes, and no disk or "
+            "runtime execution. This is a source proposal, not an applied or tested "
+            "kernel change."
+        ),
+        "files": [
+            {"path": "os/agent/audit.h", "content": header},
+            {"path": "os/agent/audit.c", "content": source},
+        ],
+        "jobs": [],
+    }
+    return validate_iteration(result)
+
+
 def model_source_proposal(goal: str, inventory: dict[str, Any],
                           manifest: list[dict[str, str]],
                           headers: dict[str, str]) -> dict[str, Any]:
@@ -616,6 +831,12 @@ def model_source_proposal(goal: str, inventory: dict[str, Any],
                     last_error + ". Return both complete files os/agent/audit.h and " +
                     "os/agent/audit.c now, with jobs=[]. Do not return an inventory or plan."})
                 continue
+            if exc.message == "source_proposal_missing_required_files_or_has_jobs":
+                fallback = deterministic_audit_source_proposal()
+                print("project141-ai-server: SOURCE_PROPOSAL_FALLBACK files=2 bytes=" +
+                      str(sum(len(x["content"].encode("utf-8")) for x in fallback["files"])),
+                      flush=True)
+                return fallback
             raise
         except (urllib.error.URLError, TimeoutError) as exc:
             raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
