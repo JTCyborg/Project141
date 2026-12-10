@@ -9,6 +9,7 @@ set "QEMU=C:\Program Files\qemu\qemu-system-x86_64.exe"
 set "TESTDIR=%ROOT%build\out\storage-test"
 set "VIRTIO_DISK=%TESTDIR%\virtio-test.raw"
 set "AHCI_DISK=%TESTDIR%\ahci-test.raw"
+set "USER_DISK=C:\Users\JTCyb\OneDrive\Documents\WinQEMU VMs\AI\disk0.qcow2"
 
 echo ==========================================
 echo  Project141 - QEMU serial log
@@ -35,6 +36,14 @@ if not exist "%QEMU%" (
     set "QEMU=qemu-system-x86_64.exe"
 )
 
+if not exist "%USER_DISK%" (
+    echo ERROR: User qcow2 disk image was not found:
+    echo   "%USER_DISK%"
+    echo Check that OneDrive has made the file available locally.
+    pause
+    exit /b 1
+)
+
 if not exist "%TESTDIR%" mkdir "%TESTDIR%"
 if not exist "%VIRTIO_DISK%" (
     fsutil file createnew "%VIRTIO_DISK%" 16777216 >nul
@@ -57,11 +66,14 @@ if exist "%LOG%" del /q "%LOG%"
 
 echo ISO: "%ISO%"
 echo Serial log: "%LOG%"
+echo User disk (existing qcow2, attached as AHCI port 1):
+echo   "%USER_DISK%"
 echo.
 echo Storage test images (16 MiB each, unpartitioned):
 echo   VirtIO: "%VIRTIO_DISK%"
 echo   AHCI:   "%AHCI_DISK%"
-echo These are disposable image files; no physical disk is opened.
+echo These two are disposable test images. The existing qcow2 above is also attached.
+echo Project141 currently performs no automatic partitioning or formatting.
 echo.
 echo Starting QEMU. Close the VM window when the test is complete.
 echo The serial output will be saved to serial.log.
@@ -84,6 +96,8 @@ echo.
   -device ich9-ahci,id=ahci ^
   -drive "if=none,id=ahci_test,format=raw,file=%AHCI_DISK%" ^
   -device ide-hd,drive=ahci_test,bus=ahci.0 ^
+  -drive "if=none,id=user_disk,format=qcow2,file=%USER_DISK%,cache=writeback,discard=unmap" ^
+  -device ide-hd,drive=user_disk,bus=ahci.1,bootindex=0 ^
   -serial file:"%LOG%"
 
 set "QEMU_EXIT=%ERRORLEVEL%"
