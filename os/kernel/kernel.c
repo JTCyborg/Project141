@@ -1196,8 +1196,9 @@ static uint16_t network_ai_build_iteration_request(uint8_t *out,
     h = network_append_decimal(header, h, body_length);
     h = network_append_text(header, h, "\r\nConnection: close\r\n\r\n");
     if ((uint32_t)h + body_length > capacity) return 0;
-    for (uint32_t i = body_length; i > 0; --i)
-        out[h + i - 1u] = out[body_start + i - 1u];
+    /* Destination starts before source; copy forward to handle overlap. */
+    for (uint32_t i = 0; i < body_length; ++i)
+        out[h + i] = out[body_start + i];
     for (uint32_t i = 0; i < h; ++i) out[i] = (uint8_t)header[i];
     return (uint16_t)(h + body_length);
 }
