@@ -543,9 +543,18 @@ static struct network_ipv4_config network_config;
 static uint8_t dhcp_request_sent;
 static uint8_t gateway_mac[6];
 static uint8_t gateway_mac_ready;
+static uint8_t dns_next_hop[4];
+static uint8_t dns_next_hop_mac[6];
+static uint8_t dns_next_hop_mac_ready;
 static uint8_t dns_query_sent;
 static uint8_t dns_resolved_address[4];
 static uint8_t dns_name_resolved;
+
+static int network_ip_equal(const uint8_t *a, const uint8_t *b) {
+    for (uint32_t i = 0; i < 4; ++i)
+        if (a[i] != b[i]) return 0;
+    return 1;
+}
 
 static void serial_ipv4(const uint8_t *ip) {
     for (uint32_t i = 0; i < 4; ++i) {
@@ -711,6 +720,27 @@ static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
             serial_hex((uint64_t)(uint32_t)arp_result);
             serial_write("\n");
         }
+        if ((network_config.dns[0] | network_config.dns[1] |
+             network_config.dns[2] | network_config.dns[3]) != 0) {
+            uint8_t same_subnet = 1;
+            for (uint32_t i = 0; i < 4; ++i) {
+                if ((network_config.dns[i] & network_config.netmask[i]) !=
+                    (network_config.address[i] & network_config.netmask[i]))
+                    same_subnet = 0;
+            }
+            const uint8_t *next_hop = same_subnet ?
+                network_config.dns : network_config.gateway;
+            for (uint32_t i = 0; i < 4; ++i) dns_next_hop[i] = next_hop[i];
+            if (network_ip_equal(dns_next_hop, network_config.gateway)) {
+                /* Gateway ARP is already in flight; reuse its resolution. */
+            } else {
+                int dns_arp = network_arp_request(network_config.address,
+                                                  dns_next_hop);
+                serial_write("ARP_DNS_NEXT_HOP_REQUEST_TX result=");
+                serial_hex((uint64_t)(uint32_t)dns_arp);
+                serial_write("\n");
+            }
+        }
     } else if (message_type == 6) {
         serial_write("DHCP_NAK_RX\n");
         dhcp_request_sent = 0;
@@ -755,10 +785,10 @@ static void network_dns_query(void) {
         7,'e','x','a','m','p','l','e',
         3,'c','o','m', 0x00, 0x00,0x01, 0x00,0x01
     };
-    if (dns_query_sent || !gateway_mac_ready) return;
+    if (dns_query_sent || !dns_next_hop_mac_ready) return;
     if ((network_config.dns[0] | network_config.dns[1] |
          network_config.dns[2] | network_config.dns[3]) == 0) return;
-    int result = network_udp_send(gateway_mac, network_config.address,
+    int result = network_udp_send(dns_next_hop_mac, network_config.address,
                                   network_config.dns, 53000, 53,
                                   query, sizeof(query), 0x0143);
     serial_write("DNS_QUERY_TX result=");
@@ -788,16 +818,18 @@ static void network_poll(void) {
             serial_hex(arp_sender_mac[i]);
         }
         serial_write("\n");
-        if (!gateway_mac_ready) {
-            uint8_t is_gateway = 1;
-            for (uint32_t i = 0; i < 4; ++i)
-                if (arp_sender_ip[i] != network_config.gateway[i]) is_gateway = 0;
-            if (is_gateway) {
-                for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
-                gateway_mac_ready = 1;
-                network_icmp_ping_gateway();
-                network_dns_query();
-            }
+        if (!gateway_mac_ready &&
+            network_ip_equal(arp_sender_ip, network_config.gateway)) {
+            for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
+            gateway_mac_ready = 1;
+            network_icmp_ping_gateway();
+        }
+        if (!dns_next_hop_mac_ready &&
+            network_ip_equal(arp_sender_ip, dns_next_hop)) {
+            for (uint32_t i = 0; i < 6; ++i)
+                dns_next_hop_mac[i] = arp_sender_mac[i];
+            dns_next_hop_mac_ready = 1;
+            network_dns_query();
         }
     }
     uint8_t source_ip[4], destination_ip[4], protocol;
