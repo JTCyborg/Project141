@@ -62,38 +62,68 @@ def validate_plan(plan: Any) -> dict[str, Any]:
 
 
 def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
-    payload = {"model": MODEL_NAME, "temperature": 0.2,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(
-                {"goal": goal, "hardware_inventory": inventory}, ensure_ascii=False)},
-        ], "response_format": {"type": "json_object"}}
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
-    req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=180) as response:
-            raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
-        choices = raw.get("choices")
-        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise ApiError(502, "model_plan_missing_choices")
-        choice = choices[0]
-        message = choice.get("message")
-        if not isinstance(message, dict):
-            raise ApiError(502, "model_plan_missing_message")
-        content = message.get("content")
-        # Qwen-compatible endpoints may wrap JSON in think tags or Markdown
-        # fences. Use the same tolerant JSON-object decoder as the worker API.
-        value = decode_model_object(content, choice.get("finish_reason"))
-        return validate_plan(value)
-    except ApiError:
-        raise
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise ApiError(502, "model_returned_invalid_response") from exc
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT +
+            "\nThe summary field is mandatory and must be a non-empty plain string. " +
+            "Return summary and steps at the top level; do not put them inside another object."},
+        {"role": "user", "content": json.dumps(
+            {"goal": goal, "hardware_inventory": inventory}, ensure_ascii=False)},
+    ]
+    last_error = "unknown"
+    last_preview = ""
+    for attempt in range(2):
+        payload = {"model": MODEL_NAME, "temperature": 0.1, "max_tokens": 4096,
+            "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
+            "messages": messages, "response_format": {"type": "json_object"}}
+        req = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
+                                     headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=180) as response:
+                raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+            choices = raw.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ApiError(502, "model_plan_missing_choices")
+            choice = choices[0]
+            message = choice.get("message")
+            if not isinstance(message, dict):
+                raise ApiError(502, "model_plan_missing_message")
+            model_content = message.get("content")
+            last_preview = str(model_content)[:700].replace("\\n", " ")
+            value = decode_model_object(model_content, choice.get("finish_reason")
+            )
+            try:
+                return validate_plan(value)
+            except ApiError as exc:
+                last_error = exc.message
+                summary = value.get("summary") if isinstance(value, dict) else None
+                summary_type = type(summary).__name__
+                if attempt == 0:
+                    messages.append({"role": "assistant", "content": json.dumps(value, ensure_ascii=False)})
+                    messages.append({"role": "user", "content":
+                        "Your previous JSON was rejected: " + last_error +
+                        " (summary type: " + summary_type + "). Correct the schema. " +
+                        'Return exactly {"summary":"a concise non-empty string","steps":[]} ' +
+                        "with summary as a top-level string and steps as a top-level array. " +
+                        "Do not omit summary, use null, or nest the object."})
+                    continue
+                raise ApiError(502, "model_plan_schema_rejected:" + last_error +
+                               "; response_preview=" + last_preview) from exc
+        except ApiError as exc:
+            if attempt == 0 and not str(exc.message).startswith("model_backend_unavailable"):
+                last_error = exc.message
+                messages.append({"role": "user", "content":
+                    "The previous response was invalid (" + last_error +
+                    "). Return exactly one JSON object with a top-level string summary and array steps."})
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise ApiError(502, "model_returned_invalid_response: " + str(exc)) from exc
+    raise ApiError(502, "model_plan_failed:" + last_error + "; response_preview=" + last_preview)
 
 
 ITERATION_PROMPT = """You are the implementation engineer for Project141. The mission is a bootable x86-64 BIOS/UEFI bootstrap environment with its own native AI agent. The target agent connects to a separately hosted local model; together they create, build, test and prepare a complete OS. Windows is only the development host.
