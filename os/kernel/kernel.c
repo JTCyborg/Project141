@@ -61,6 +61,12 @@ static void serial_hex(uint64_t value) {
     }
 }
 
+static void serial_hex_byte(uint8_t value) {
+    static const char digits[] = "0123456789ABCDEF";
+    serial_putc(digits[(value >> 4) & 0x0fu]);
+    serial_putc(digits[value & 0x0fu]);
+}
+
 /* Store only excerpts explicitly marked as exact source matches by the gateway. */
 static uint32_t audit_record_source_excerpts(const char *summary,
                                              const char *task_id) {
@@ -549,6 +555,10 @@ static void console_audit_dump(void) {
         serial_hex(record.content_length);
         serial_write(" content_hash=");
         serial_hex(record.content_hash);
+        serial_write(" content=");
+        for (uint32_t byte = 0u; byte < record.content_length; ++byte) {
+            serial_hex_byte(record.content[byte]);
+        }
         serial_write("\n");
     }
     serial_write("AI_AUDIT_DUMP_END\n");
