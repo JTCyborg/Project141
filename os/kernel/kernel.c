@@ -415,7 +415,7 @@ static void console_message(const char *message) {
 /* Persistent boot/network progress visible in the QEMU framebuffer. */
 static void fb_progress(uint32_t row, const char *message, uint32_t color) {
     if (!framebuffer_active) return;
-    uint64_t y = (260u + (uint64_t)row * 28u) * fb.scale;
+    uint64_t y = (360u + (uint64_t)row * 28u) * fb.scale;
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
     fb_fill(24u * fb.scale, y - 3u * fb.scale,
             fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
@@ -1068,6 +1068,7 @@ static void network_poll(void) {
                     if (request_result > 0) {
                         ai_tcp_local_sequence += 1u + request_length;
                         ai_tcp_connected = 1;
+                        fb_progress(1, "AI GATEWAY: TCP CONNECTED", rgb(95, 210, 160));
                         serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
                         if (ai_tcp_stage == 0)
                             serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
@@ -1075,10 +1076,12 @@ static void network_poll(void) {
                             serial_write("AI_GATEWAY_HTTP_SESSION_REQUEST_TX\n");
                         else {
                             ai_plan_requested = 1;
+                            fb_progress(3, "AI PLAN: REQUEST SENT - WAITING FOR MODEL", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_PLAN_REQUEST_TX\n");
                         }
                     }
                 } else if ((flags & NETWORK_TCP_RST) != 0) {
+                    fb_progress(3, "AI PLAN: CONNECTION RESET - CHECK SERIAL LOG", rgb(240, 110, 110));
                     serial_write("AI_GATEWAY_TCP_RESET_RX\n");
                     ai_tcp_connected = 0;
                     ai_tcp_syn_sent = 0;
@@ -1126,6 +1129,7 @@ static void network_poll(void) {
                                                   ai_http_response_length,
                                                   "project141-ai-gateway")) {
                             ai_http_health_reported = 1;
+                            fb_progress(1, "AI GATEWAY: HTTP HEALTH OK", rgb(95, 210, 160));
                             serial_write("AI_GATEWAY_HTTP_HEALTH_OK\n");
                         }
                         if (ai_tcp_stage == 1 && !ai_session_created &&
@@ -1136,6 +1140,7 @@ static void network_poll(void) {
                                 ai_http_response_length, "session_token",
                                 ai_session_token, sizeof(ai_session_token))) {
                             ai_session_created = 1;
+                            fb_progress(2, "AI SESSION: CREATED", rgb(95, 210, 160));
                             serial_write("AI_GATEWAY_SESSION_CREATED\n");
                         }
                         if (ai_tcp_stage == 2 && !ai_plan_received &&
@@ -1146,6 +1151,8 @@ static void network_poll(void) {
                             network_text_contains(ai_http_response,
                                 ai_http_response_length, "\"plan\"")) {
                             ai_plan_received = 1;
+                            fb_progress(3, "AI PLAN: RECEIVED", rgb(95, 210, 160));
+                            fb_progress(4, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
                             serial_write("AI_GATEWAY_PLAN_RECEIVED\n");
                         }
                     }
