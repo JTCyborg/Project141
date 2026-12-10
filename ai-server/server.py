@@ -238,7 +238,7 @@ Rules:
 def validate_iteration(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict) or not isinstance(value.get("summary"), str):
         raise ApiError(502, "invalid_iteration_summary")
-    files, jobs = value.get("files"), value.get("jobs", [])
+    files, jobs = value.get("files", []), value.get("jobs", [])
     if not isinstance(files, list) or len(files) > 5 or not isinstance(jobs, list):
         raise ApiError(502, "invalid_iteration_fields")
     total, seen, checked = 0, set(), []
@@ -360,16 +360,6 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
             value = decode_model_object(content, choice.get("finish_reason"))
             try:
                 validated = validate_iteration(value)
-                if not validated["files"] and not validated["jobs"]:
-                    if attempt == 0:
-                        messages.append({"role": "assistant", "content": json.dumps(value, ensure_ascii=False)})
-                        messages.append({"role": "user", "content":
-                            "Your previous response was a no-op. The complete workspace file contents are present above. "
-                            "Do not say the manifest is inaccessible. Make one small, useful, bounded improvement based on the actual files. "
-                            "Return at least one complete file replacement under bootstrap/, protocol/, docs/, os/ or tests/. "
-                            "If the files truly provide no safe basis, explain the exact missing prerequisite in summary."})
-                        continue
-                    raise ApiError(502, "model_proposed_no_changes_after_retry")
                 return validated
             except ApiError as exc:
                 last_error = exc.message
