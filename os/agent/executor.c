@@ -118,25 +118,47 @@ int agent_executor_run_local(const struct agent_executor_job *job,
 int agent_executor_store_result(const struct agent_executor_job *job,
                                 const char *content, uint32_t length,
                                 char *path_out, uint32_t path_capacity) {
-    char path[AGENT_WORKSPACE_MAX_PATH];
-    uint32_t number;
+    static const char result_path[] = "os/agent/results/step-01.md";
+    char combined[AGENT_WORKSPACE_MAX_FILE_SIZE + 1u];
+    uint32_t used = 0;
     if (!job || !job->step || !content || length == 0 ||
         length > AGENT_WORKSPACE_MAX_FILE_SIZE ||
         job->index >= agent_plan_count()) return 0;
-    number = job->index + 1u;
-    path[0]='o'; path[1]='s'; path[2]='/';
-    path[3]='a'; path[4]='g'; path[5]='e'; path[6]='n'; path[7]='t'; path[8]='/';
-    path[9]='r'; path[10]='e'; path[11]='s'; path[12]='u'; path[13]='l';
-    path[14]='t'; path[15]='s'; path[16]='/'; path[17]='s'; path[18]='t';
-    path[19]='e'; path[20]='p'; path[21]='-';
-    path[22]=(char)('0' + (number / 10u) % 10u);
-    path[23]=(char)('0' + number % 10u);
-    path[24]='.'; path[25]='m'; path[26]='d'; path[27]=0;
-    if (!agent_workspace_put(path, content, length)) return 0;
+
+    /* The workspace may already be full of source modules. Keep all task
+     * reports in one bounded artifact so later tasks do not need new slots. */
+    for (uint32_t i = 0; i < agent_workspace_count(); ++i) {
+        const struct agent_workspace_file *file = agent_workspace_get(i);
+        if (file && text_equal(file->path, result_path)) {
+            if (file->size > AGENT_WORKSPACE_MAX_FILE_SIZE) return 0;
+            for (uint32_t j = 0; j < file->size; ++j)
+                combined[used++] = file->content[j];
+            break;
+        }
+    }
+    static const char separator[] = "\\n\\n===== TASK ";
+    for (uint32_t j = 0; separator[j]; ++j) {
+        if (used + 1u >= sizeof(combined)) return 0;
+        combined[used++] = separator[j];
+    }
+    for (uint32_t j = 0; job->step->id[j]; ++j) {
+        if (used + 1u >= sizeof(combined)) return 0;
+        combined[used++] = job->step->id[j];
+    }
+    static const char middle[] = " =====\\n";
+    for (uint32_t j = 0; middle[j]; ++j) {
+        if (used + 1u >= sizeof(combined)) return 0;
+        combined[used++] = middle[j];
+    }
+    if (length > sizeof(combined) - used - 1u) return 0;
+    for (uint32_t j = 0; j < length; ++j) combined[used++] = content[j];
+    combined[used] = 0;
+
+    if (!agent_workspace_put(result_path, combined, used)) return 0;
     if (!agent_plan_complete(job->index, 1)) return 0;
-    (void)audit_append(0, AUDIT_EVENT_TASK_OUTCOME, job->step->id, path,
+    (void)audit_append(0, AUDIT_EVENT_TASK_OUTCOME, job->step->id, result_path,
         AUDIT_STATUS_SUCCESS, 0, (const uint8_t *)content,
         length < AUDIT_CONTENT_CAPACITY ? length : AUDIT_CONTENT_CAPACITY);
-    if (path_out && !copy_text(path_out, path_capacity, path)) return 0;
+    if (path_out && !copy_text(path_out, path_capacity, result_path)) return 0;
     return 1;
 }
