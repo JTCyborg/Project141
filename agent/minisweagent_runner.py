@@ -109,7 +109,7 @@ def load_profile(path:Path):
     kwargs.setdefault("drop_params",True)
     return model_name,{"model_name":model_name,"model_kwargs":kwargs,"cost_tracking":value.get("cost_tracking","ignore_errors")}
 
-def copy_workspace(source:Path,destination:Path):
+def copy_workspace(source:Path,destination:Path,base_commit:str):
     ignored={".git",".vs",".idea",".venv","venv","__pycache__","node_modules",".pytest_cache",".mypy_cache","out"}
     secret_names={"provider.json",".env","credentials.json","secrets.json"}
     destination.mkdir(parents=True,exist_ok=False)
@@ -123,6 +123,7 @@ def copy_workspace(source:Path,destination:Path):
             src=current_path/name
             if name in secret_names or src.is_symlink() or not src.is_file(): continue
             shutil.copy2(src,target/name)
+    (destination/".project141-base-commit").write_text(base_commit+"\\n",encoding="ascii")
 
 def main():
     p=argparse.ArgumentParser(description="Project141 vendored Mini-SWE-Agent")
@@ -138,14 +139,17 @@ def main():
     if not 1<=a.max_minutes<=1440: p.error("--max-minutes must be 1..1440")
     source=a.source.resolve()
     if not source.is_dir(): raise RuntimeError(f"source repository does not exist: {source}")
-    workspace=a.workspace.resolve() if a.workspace else source.parent/(source.name+"-mini-swe-agent-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    workspace=a.workspace.resolve() if a.workspace else source.parent/(source.name+"-agent-work-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     if workspace==source or source in workspace.parents or workspace in source.parents or workspace.exists():
         raise RuntimeError("workspace must be a new directory separate from source checkout")
+    base_result=subprocess.run(["git","-C",str(source),"rev-parse","HEAD"],capture_output=True,text=True,check=True)
+    base_commit=base_result.stdout.strip()
+    if len(base_commit)!=40: raise RuntimeError("could not identify source Git commit for reverse synchronization")
     model_name,model_config=load_profile(a.provider_config.resolve())
     print("Agent: Mini-SWE-Agent 2.4.6 (MIT)")
     print("Model:",model_name)
     print("Creating workspace:",workspace)
-    copy_workspace(source,workspace)
+    copy_workspace(source,workspace,base_commit)
     trajectory=workspace.parent/(workspace.name+".trajectory.json")
     model=LitellmModel(**model_config)
     env=Project141Environment(cwd=str(workspace),timeout=120)
