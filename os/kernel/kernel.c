@@ -61,6 +61,71 @@ static void serial_hex(uint64_t value) {
     }
 }
 
+/* Store only excerpts explicitly marked as exact source matches by the gateway. */
+static uint32_t audit_record_source_excerpts(const char *summary,
+                                             const char *task_id) {
+    static const char marker[] = "[SOURCE_EXCERPT; EXACT_MATCH]";
+    uint32_t recorded = 0u;
+    const char *line = summary;
+
+    while (*line != '\0') {
+        const char *line_end = line;
+        const char *match = 0;
+        const char *scan;
+        char subject[AUDIT_SUBJECT_CAPACITY];
+        uint8_t content[AUDIT_CONTENT_CAPACITY];
+        uint32_t subject_length;
+        uint32_t content_length;
+        uint32_t marker_length = (uint32_t)(sizeof(marker) - 1u);
+
+        while (*line_end != '\0' && *line_end != '\n')
+            ++line_end;
+        for (scan = line; scan + marker_length <= line_end; ++scan) {
+            uint32_t index;
+            for (index = 0u; index < marker_length; ++index) {
+                if (scan[index] != marker[index])
+                    break;
+            }
+            if (index == marker_length) {
+                match = scan;
+                break;
+            }
+        }
+
+        if (match != 0) {
+            subject_length = (uint32_t)(match - line);
+            while (subject_length != 0u &&
+                   (line[subject_length - 1u] == ' ' ||
+                    line[subject_length - 1u] == '\t'))
+                --subject_length;
+            if (subject_length >= AUDIT_SUBJECT_CAPACITY)
+                subject_length = AUDIT_SUBJECT_CAPACITY - 1u;
+            for (uint32_t index = 0u; index < subject_length; ++index)
+                subject[index] = line[index];
+            subject[subject_length] = '\0';
+
+            scan = match + marker_length;
+            while (scan < line_end && (*scan == ' ' || *scan == '\t'))
+                ++scan;
+            content_length = 0u;
+            while (scan + content_length < line_end &&
+                   content_length < AUDIT_CONTENT_CAPACITY) {
+                content[content_length] = (uint8_t)scan[content_length];
+                ++content_length;
+            }
+
+            if (subject_length != 0u && content_length != 0u &&
+                audit_append(0u, AUDIT_EVENT_SOURCE_FINDING, task_id,
+                             subject, AUDIT_STATUS_SUCCESS, 0,
+                             content, content_length) == AUDIT_OK) {
+                ++recorded;
+            }
+        }
+        line = (*line_end == '\n') ? line_end + 1 : line_end;
+    }
+    return recorded;
+}
+
 /* Interrupt descriptor table: CPU exceptions plus remapped legacy PIC IRQ0/IRQ1. */
 struct idt_gate {
     uint16_t offset_low;
@@ -1848,6 +1913,23 @@ static void network_poll(void) {
                                 serial_hex(ai_iteration_file_count);
                                 serial_write("\nAI_ITERATION_SUMMARY ");
                                 serial_write(ai_iteration_summary);
+                                if (ai_task_kind[0] == 'i' &&
+                                    ai_task_kind[1] == 'n' &&
+                                    ai_task_kind[2] == 's' &&
+                                    ai_task_kind[3] == 'p' &&
+                                    ai_task_kind[4] == 'e' &&
+                                    ai_task_kind[5] == 'c' &&
+                                    ai_task_kind[6] == 't' &&
+                                    ai_task_kind[7] == '\\0') {
+                                    uint32_t findings =
+                                        audit_record_source_excerpts(ai_iteration_summary,
+                                                                     ai_task_id);
+                                    if (findings != 0u) {
+                                        serial_write("\\nAI_AUDIT_SOURCE_FINDINGS_RECORDED=");
+                                        serial_hex(findings);
+                                        serial_write("\\n");
+                                    }
+                                }
                                 if (ai_iteration_file_count != 0) {
                                     uint32_t audit_summary_length = 0u;
                                     while (audit_summary_length < AUDIT_CONTENT_CAPACITY &&
