@@ -4,6 +4,36 @@ The model server already runs on the separate Linux computer. The Project141
 gateway runs on the Windows development PC and forwards requests to its
 OpenAI-compatible Ollama API.
 
+## Configure any OpenAI-compatible AI provider
+
+Copy `ai-server/provider.example.json` to `ai-server/provider.json` and edit
+the provider name, API base URL and model ID. The local `provider.json` is
+ignored by Git so private endpoints are not committed.
+
+Example:
+
+    {
+      "provider_name": "OpenRouter",
+      "api_type": "openai-compatible",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "provider/model-id",
+      "api_key_env": "OPENROUTER_API_KEY"
+    }
+
+Set the key in the environment before starting the gateway:
+
+    $env:OPENROUTER_API_KEY = "your-key"
+    py -3 .\ai-server\server.py
+
+This adapter uses the OpenAI Chat Completions-compatible request/response
+format. It works with compatible services such as Ollama, LM Studio, vLLM,
+OpenRouter and compatible vendor endpoints. It does not claim support for
+every proprietary API format; providers that do not expose this protocol need
+a dedicated adapter. Existing PROJECT141_MODEL_ENDPOINT, MODEL_NAME and
+MODEL_API_KEY environment settings override the profile for backward
+compatibility. You can also select another profile with
+PROJECT141_PROVIDER_CONFIG.
+
 ## Start the gateway
 
 From the repository root in PowerShell:
