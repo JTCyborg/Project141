@@ -34,7 +34,7 @@ if [[ ! -x "$LIMINE_DIR/limine" ]]; then
     exit 1
 fi
 
-mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" "$BUILD_DIR/iso_root/EFI/BOOT" "$ROOT/os/ai"
+mkdir -p "$BUILD_DIR/obj" "$BUILD_DIR/iso_root/boot" "$BUILD_DIR/iso_root/EFI/BOOT"
 python3 "$ROOT/build/create_workspace.py" "$BUILD_DIR/agent-workspace.bin"
 cp "$BUILD_DIR/agent-workspace.bin" "$BUILD_DIR/iso_root/boot/agent-workspace.bin"
 COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
