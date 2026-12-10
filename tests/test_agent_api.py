@@ -209,6 +209,13 @@ class AgentApiTests(unittest.TestCase):
                 "files": [{"path": "../outside.py", "content": "x"}], "jobs": []})
         with self.assertRaises(server.ApiError):
             server.validate_iteration({"summary": "bad",
+                "files": [{"path": "docs/outside.md", "content": "x"}], "jobs": []})
+        with self.assertRaises(server.ApiError):
+            server.validate_iteration({"summary": "bad",
+                "files": [{"path": "os/agent/oversized.c", "content": "x" * 8193}],
+                "jobs": []})
+        with self.assertRaises(server.ApiError):
+            server.validate_iteration({"summary": "bad",
                 "files": [], "jobs": ["run-shell"]})
 
 
