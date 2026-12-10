@@ -288,7 +288,7 @@ class AgentApiTests(unittest.TestCase):
         self.assertIn("os/agent/workspace.h", user_prompt)
         self.assertNotIn("A" * 100, user_prompt)
         self.assertNotIn("os/net/tcp.c", user_prompt)
-        self.assertIn("24 records", payloads[0]["messages"][0]["content"])
+        self.assertIn("64 records", payloads[0]["messages"][0]["content"])
 
     def test_audit_source_proposal_falls_back_when_model_returns_no_files(self):
         from unittest.mock import MagicMock
