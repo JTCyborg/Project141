@@ -113,7 +113,7 @@ def api_call(config: dict[str, Any], messages: list[dict[str, Any]],
     return message
 
 def safe_path(root: Path, relative: str, *, must_exist: bool = False) -> Path:
-    if not isinstance(relative, str) or not relative or "\\\\" in relative:
+    if not isinstance(relative, str) or not relative or "\\" in relative:
         raise RuntimeError("invalid relative path")
     pure = PurePosixPath(relative)
     if pure.is_absolute() or any(part in ("", ".", "..") for part in pure.parts):
@@ -261,7 +261,7 @@ def main() -> int:
     workspace.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, workspace, symlinks=True, ignore=shutil.ignore_patterns(
         ".git", ".vs", ".idea", ".venv", "venv", "__pycache__",
-        "node_modules", ".pytest_cache", "*.pyc", "*.pyo"))
+        "node_modules", ".pytest_cache", "*.pyc", "*.pyo", "provider.json", ".env", "*secret*"))
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "PROJECT GOAL:\\n" + args.goal +
