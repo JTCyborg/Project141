@@ -90,10 +90,10 @@ int disk_inventory_analyze(const uint8_t sector0[DISK_INVENTORY_SECTOR_SIZE],
                              result->gpt_entries_lba);
     }
 
-    if (result->gpt_signature_present && result->gpt_header_structural) {
-        result->layout = result->protective_mbr_present
-            ? DISK_LAYOUT_GPT_PROTECTIVE_UNVERIFIED
-            : DISK_LAYOUT_GPT_HEADER_UNVERIFIED;
+    if (result->gpt_signature_present && result->protective_mbr_present) {
+        result->layout = DISK_LAYOUT_GPT_PROTECTIVE_UNVERIFIED;
+    } else if (result->gpt_signature_present && result->gpt_header_structural) {
+        result->layout = DISK_LAYOUT_GPT_HEADER_UNVERIFIED;
     } else if (result->mbr_partition_count != 0u) {
         result->layout = DISK_LAYOUT_MBR_PARTITIONED;
     } else if (result->mbr_signature_present &&
