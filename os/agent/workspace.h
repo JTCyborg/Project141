@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define AGENT_WORKSPACE_MAX_FILES 8u
+#define AGENT_WORKSPACE_MAX_FILES 16u
 #define AGENT_WORKSPACE_MAX_PATH 64u
 #define AGENT_WORKSPACE_MAX_FILE_SIZE 8192u
 #define AGENT_WORKSPACE_MAX_TOTAL_SIZE (48u * 1024u)
@@ -20,5 +20,6 @@ uint32_t agent_workspace_count(void);
 uint32_t agent_workspace_total_size(void);
 const struct agent_workspace_file *agent_workspace_get(uint32_t index);
 int agent_workspace_replace(const char *path, const char *content, uint32_t size);
+int agent_workspace_put(const char *path, const char *content, uint32_t size);
 
 #endif
