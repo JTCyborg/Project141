@@ -328,8 +328,8 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         content = entry["content"]
         prompt = (
             "Inspect only the supplied file. Return JSON with exactly one key: "
-            "{\\"findings\\":[{\\"claim\\":\\"precise factual claim\\","
-            "\\"evidence\\":\\"exact contiguous quotation from supplied file\\"}]}. "
+            "{\"findings\":[{\"claim\":\"precise factual claim\","
+            "\"evidence\":\"exact contiguous quotation from supplied file\"}]}. "
             "Every evidence value must be copied verbatim, including case and punctuation. "
             "Use short quotations that directly support each claim. If no claim can be "
             "proven, return an empty findings array. Do not return free-form summaries, "
