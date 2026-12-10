@@ -97,6 +97,42 @@ class AgentApiTests(unittest.TestCase):
             fake.server_close()
             thread.join(timeout=2)
 
+    def test_source_inspection_uses_file_specific_guidance_and_verifies_quotes(self):
+        import urllib.request
+        from unittest.mock import MagicMock
+
+        payloads = []
+        def fake_urlopen(request, timeout=0):
+            payloads.append(json.loads(request.data.decode("utf-8")))
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "choices": [{"message": {"content": json.dumps({
+                    "findings": [{
+                        "claim": "The header declares a TCP send API.",
+                        "evidence": "int network_tcp_send("
+                    }]
+                })}}]
+            }).encode("utf-8")
+            return response
+
+        manifest = [
+            {"path": "os/net/tcp.h",
+             "content": "int network_tcp_send(const uint8_t *mac);\n"},
+            {"path": "os/net/tcp.c",
+             "content": "int network_tcp_send(const uint8_t *mac) { return -1; }\n"},
+        ]
+        with patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            result = server.model_inspect_manifest(
+                "Inspect network APIs", {"architecture": "x86_64"}, manifest,
+                {"Content-Type": "application/json"})
+
+        self.assertIn("2 claims passed exact quotation matching", result["summary"])
+        self.assertIn("os/net/tcp.h:L1 [VERIFIED]", result["summary"])
+        self.assertIn("public macros, constants, structs, and function", 
+                      payloads[0]["messages"][0]["content"])
+        self.assertIn("defined functions and quote their signatures",
+                      payloads[1]["messages"][0]["content"])
+
     def test_decode_model_object_handles_qwen_wrappers(self):
         value = server.decode_model_object(
             '<think>reasoning</think>\n```json\n{"summary":"ok","files":[],"jobs":[]}\n```',
