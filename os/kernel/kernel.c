@@ -1245,7 +1245,13 @@ static void network_ai_tcp_connect(void) {
                                   network_config.gateway, ai_tcp_local_port, 8787,
                                   ai_tcp_local_sequence, 0,
                                   NETWORK_TCP_SYN, 32768, 0, 0, 0x0144);
-    serial_write("AI_GATEWAY_TCP_SYN_TX result=");
+    serial_write("AI_GATEWAY_TCP_SYN_TX stage=");
+    serial_hex(ai_tcp_stage);
+    serial_write(" local_port=");
+    serial_hex(ai_tcp_local_port);
+    serial_write(" local_isn=");
+    serial_hex(ai_tcp_local_sequence);
+    serial_write(" result=");
     serial_hex((uint64_t)(uint32_t)result);
     serial_write("\n");
     if (result > 0) ai_tcp_syn_sent = 1;
