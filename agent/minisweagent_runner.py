@@ -123,7 +123,7 @@ def copy_workspace(source:Path,destination:Path,base_commit:str):
             src=current_path/name
             if name in secret_names or src.is_symlink() or not src.is_file(): continue
             shutil.copy2(src,target/name)
-    (destination/".project141-base-commit").write_text(base_commit+"\\n",encoding="ascii")
+    (destination/".project141-base-commit").write_text(base_commit+"\n",encoding="ascii")
 
 def main():
     p=argparse.ArgumentParser(description="Project141 vendored Mini-SWE-Agent")
