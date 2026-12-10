@@ -177,6 +177,38 @@ def validate_task(value: Any, requested_id: str, requested_kind: str) -> dict[st
 
 
 def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any]:
+    # The audit design is a fixed architecture decision, not an open-ended
+    # model-generation task. Keep its acceptance contract deterministic so a
+    # malformed model response cannot stop the native agent at this step.
+    if step["kind"] == "design" and "audit" in step["description"].casefold():
+        return {
+            "task_id": step["id"],
+            "kind": step["kind"],
+            "objective": "Define the bounded RAM audit record schema, APIs, validation rules, and lifecycle.",
+            "context": (
+                "Design only; do not generate or modify source files in this step. "
+                "The audit trail is a fixed-capacity, append-only array in kernel RAM. "
+                "It records task identity, verified source findings, accepted or rejected "
+                "RAM proposals, and bounded build/test outcomes. Each record has a "
+                "monotonic sequence, caller timestamp, event type, task ID, subject, "
+                "status, exit code, bounded content length, and deterministic content hash. "
+                "Reject invalid pointers, enums, unterminated strings, oversized content, "
+                "and appends after capacity is reached; never overwrite old records. "
+                "No heap, libc, filesystem, network, or physical disk access. Contents are "
+                "volatile and are lost on reboot. The next proposal step will implement "
+                "the design in complete freestanding C files."
+            ),
+            "acceptance_criteria": [
+                "Specify the fixed record fields and bounded payload size.",
+                "Specify reset, append, count, and indexed-read APIs.",
+                "Define validation and deterministic content-hash behavior.",
+                "Define full-capacity behavior without overwriting existing records.",
+                "Explicitly state that the RAM audit is volatile and has no disk I/O."
+            ],
+            "required_inputs": ["Existing native agent audit and workspace interfaces"],
+            "risk_level": "low",
+            "execution_mode": "proposal_only"
+        }
     # This task is fully specified by the deterministic plan contract. Do not
     # ask a small model to reconstruct a prior design that is not in its context.
     if step["kind"] == "write_source_proposal" and "audit" in step["description"].casefold():
