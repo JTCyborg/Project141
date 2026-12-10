@@ -126,7 +126,7 @@ def call_model_provider(payload: dict[str, Any], timeout: int,
             headers["x-api-key"] = api_key
         headers["anthropic-version"] = str(profile.get("anthropic_version", "2023-06-01"))
         messages = request_data.get("messages", [])
-        system_text = "\\n\\n".join(
+        system_text = "\n\n".join(
             str(item.get("content", "")) for item in messages
             if isinstance(item, dict) and item.get("role") == "system")
         request_payload = {
