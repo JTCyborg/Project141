@@ -543,7 +543,6 @@ static uint8_t dhcp_request_sent;
 static uint8_t gateway_mac[6];
 static uint8_t gateway_mac_ready;
 static uint8_t dns_query_sent;
-static uint8_t dns_response_received;
 
 static void serial_ipv4(const uint8_t *ip) {
     for (uint32_t i = 0; i < 4; ++i) {
@@ -830,7 +829,6 @@ static void network_poll(void) {
             udp_payload_length >= 12 &&
             udp_payload[0] == 0x01 && udp_payload[1] == 0x41 &&
             (udp_payload[2] & 0x80u) != 0) {
-            dns_response_received = 1;
             serial_write("DNS_RESPONSE_RX bytes=");
             serial_hex(udp_payload_length);
             serial_write(" server=");
