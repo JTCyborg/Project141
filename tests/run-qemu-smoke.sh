@@ -94,6 +94,16 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
+    if ! grep -q "DISK_INVENTORY bus=ahci .*layout=unknown" "$log"; then
+        echo "$name: AHCI read-only disk inventory did not classify the blank fixture as unknown" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! grep -q "DISK_INVENTORY bus=virtio-blk .*layout=unknown" "$log"; then
+        echo "$name: VirtIO read-only disk inventory did not classify the blank fixture as unknown" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
     if [[ "${PROJECT141_ENABLE_AHCI_WRITE_TEST:-0}" == "1" ]]; then
         if ! grep -q "AHCI_LBA8_WRITE_READ_OK bytes=0x200" "$log"; then
             echo "$name: AHCI SATA write/read verification failed on disposable test image" >&2
