@@ -360,6 +360,33 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
             value = decode_model_object(content, choice.get("finish_reason"))
             try:
                 validated = validate_iteration(value)
+                # A small local model can occasionally ignore a long manifest and
+                # falsely claim that no files were supplied. Never let that false
+                # statement become the native agent's inspection result.
+                summary_lower = validated["summary"].casefold()
+                missing_workspace_claims = (
+                    "no source files were provided",
+                    "no files were provided",
+                    "files are missing or inaccessible",
+                    "no files exist in the input",
+                )
+                if manifest and any(marker in summary_lower for marker in missing_workspace_claims):
+                    inventory_lines = [
+                        entry["path"] + " (" +
+                        str(len(entry["content"].encode("utf-8"))) + " bytes)"
+                        for entry in manifest
+                    ]
+                    validated["summary"] = (
+                        "The native RAM workspace supplied " + str(len(manifest)) +
+                        " source files (" + str(sum(
+                            len(entry["content"].encode("utf-8")) for entry in manifest
+                        )) + " bytes). The model did not reliably analyze their contents, "
+                        "so this is a verified workspace inventory, not a full repository "
+                        "inspection. Supplied files: " + "; ".join(inventory_lines)
+                    )[:4000]
+                    print("project141-ai-server: MODEL_INSPECTION_FALLBACK "
+                          "reason=ignored_nonempty_manifest files=" + str(len(manifest)),
+                          flush=True)
                 return validated
             except ApiError as exc:
                 last_error = exc.message
