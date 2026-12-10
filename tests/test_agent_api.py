@@ -107,10 +107,7 @@ class AgentApiTests(unittest.TestCase):
             response = MagicMock()
             response.__enter__.return_value.read.return_value = json.dumps({
                 "choices": [{"message": {"content": json.dumps({
-                    "findings": [{
-                        "claim": "The header declares a TCP send API.",
-                        "evidence": "int network_tcp_send("
-                    }]
+                    "excerpts": [{"evidence": "int network_tcp_send("}]
                 })}}]
             }).encode("utf-8")
             return response
@@ -126,8 +123,9 @@ class AgentApiTests(unittest.TestCase):
                 "Inspect network APIs", {"architecture": "x86_64"}, manifest,
                 {"Content-Type": "application/json"})
 
-        self.assertIn("2 model claims had quotations that exactly match 2 task-scoped files", result["summary"])
-        self.assertIn("os/net/tcp.h:L1 [MODEL_CLAIM; QUOTE_MATCH]", result["summary"])
+        self.assertIn("2 source excerpts exactly matched 2 task-scoped files", result["summary"])
+        self.assertIn("os/net/tcp.h:L1 [SOURCE_EXCERPT; EXACT_MATCH]", result["summary"])
+        self.assertNotIn("[MODEL_CLAIM", result["summary"])
         self.assertNotIn("[VERIFIED]", result["summary"])
         self.assertIn("public macros, constants, structs, and function", 
                       payloads[0]["messages"][0]["content"])
@@ -144,7 +142,7 @@ class AgentApiTests(unittest.TestCase):
             requested.append(payload["messages"][1]["content"])
             response = MagicMock()
             response.__enter__.return_value.read.return_value = json.dumps({
-                "choices": [{"message": {"content": json.dumps({"findings": []})}}]
+                "choices": [{"message": {"content": json.dumps({"excerpts": []})}}]
             }).encode("utf-8")
             return response
 
@@ -161,6 +159,15 @@ class AgentApiTests(unittest.TestCase):
         self.assertIn("os/net/tcp.h", requested[0])
         self.assertIn("os/net/tcp.c", requested[1])
         self.assertNotIn("os/platform/pci.h", result["summary"])
+
+    def test_source_inspection_fails_closed_when_task_paths_are_missing(self):
+        manifest = [
+            {"path": "os/net/tcp.h", "content": "int network_tcp_send(void);\\n"},
+        ]
+        with self.assertRaisesRegex(server.ApiError, "inspect_task_paths_not_in_workspace"):
+            server.model_inspect_manifest(
+                "Inspect os/net/missing.c only", {"architecture": "x86_64"},
+                manifest, {"Content-Type": "application/json"})
 
     def test_decode_model_object_handles_qwen_wrappers(self):
         value = server.decode_model_object(
