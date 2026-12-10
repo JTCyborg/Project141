@@ -111,11 +111,20 @@ def validate_plan(plan: Any) -> dict[str, Any]:
             "id": sid,
             "kind": "write_source_proposal",
             "description": (
-                "Implement the approved RAM-only append-only audit-trail design as "
-                "bounded native source proposals under os/agent/. Use only source "
-                "interfaces and workspace files actually supplied to the task. "
-                "Include bounded record encoding, validation, and recovery behavior; "
-                "do not add physical-disk persistence or claim runtime verification."
+                "Implement the RAM-only append-only audit trail as two complete "
+                "freestanding C11 source proposals: os/agent/audit.h and "
+                "os/agent/audit.c. Use a fixed-capacity 24-record static RAM array; "
+                "never overwrite records when full. Each record stores sequence, "
+                "caller-supplied timestamp, event type, task ID, subject, status, "
+                "exit code, bounded content length, content hash, and content bytes. "
+                "Provide reset, append, count, and indexed-read APIs; validate every "
+                "pointer, enum, string and content bound before mutation; use a "
+                "deterministic bounded hash. Include task identity, exact verified "
+                "source excerpts, accepted/rejected RAM proposals, and bounded "
+                "build/test outcomes. Include only <stdint.h>, no libc, allocation, "
+                "filesystem, disk I/O, or hardware access. RAM contents are lost on "
+                "reboot; do not claim persistence or runtime verification. The "
+                "proposal must return both complete files, not snippets or a plan."
             ),
             "inputs": {
                 "depends_on": [step["id"] for step in result if step["kind"] == "design"],
@@ -168,6 +177,38 @@ def validate_task(value: Any, requested_id: str, requested_kind: str) -> dict[st
 
 
 def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any]:
+    # This task is fully specified by the deterministic plan contract. Do not
+    # ask a small model to reconstruct a prior design that is not in its context.
+    if step["kind"] == "write_source_proposal" and "audit" in step["description"].casefold():
+        return {
+            "task_id": step["id"],
+            "kind": step["kind"],
+            "objective": "Produce complete os/agent/audit.h and os/agent/audit.c implementing the bounded RAM-only append-only audit log.",
+            "context": (
+                "Implement exactly two complete freestanding C11 files. Use a fixed "
+                "static array of 24 records; reject append when full and never overwrite. "
+                "Records contain sequence, caller timestamp, event type, task ID, subject, "
+                "status, exit code, content length, deterministic content hash, and up to "
+                "a fixed bounded number of content bytes. Provide reset, append, count, "
+                "and indexed read APIs. Validate all pointers, enum values, string lengths, "
+                "content lengths, and statuses before changing state. Support task identity, "
+                "verified source excerpts, accepted/rejected RAM proposals, and bounded "
+                "build/test outcomes. Use only <stdint.h>; no libc, heap, filesystem, "
+                "network, shell, hardware access, or disk writes. All data is volatile and "
+                "lost on reboot. Return complete files, not snippets. Keep each file under "
+                "8192 bytes and jobs=[]."
+            ),
+            "acceptance_criteria": [
+                "Return exactly os/agent/audit.h and os/agent/audit.c as complete files.",
+                "Use a fixed 24-record RAM array and reject overflow without overwriting.",
+                "Validate all inputs before mutation and implement bounded deterministic hashing.",
+                "Provide reset, append, count, and indexed-read APIs with matching declarations.",
+                "Use only <stdint.h>; no disk, filesystem, heap, libc, or hardware operations."
+            ],
+            "required_inputs": [],
+            "risk_level": "low",
+            "execution_mode": "proposal_only"
+        }
     messages = [
         {"role": "system", "content": TASK_PROMPT},
         {"role": "user", "content": json.dumps(
