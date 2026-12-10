@@ -388,7 +388,8 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                     continue
                 line_number = content.count("\n", 0, content.find(evidence)) + 1
                 verified.append(path + ":L" + str(line_number) +
-                                " [VERIFIED] " + claim.strip())
+                                " [VERIFIED] " + claim.strip() +
+                                ' | evidence="' + evidence.replace('"', '\\"') + '"')
             if verified:
                 findings.extend(verified)
             else:
@@ -423,10 +424,13 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
-    # The initial native task is inspection. Keep each model prompt focused
-    # on one actual RAM-workspace file instead of sending the entire manifest.
-    if manifest and "inspect" in goal.casefold():
-        return model_inspect_manifest(goal, inventory, manifest, headers)
+    # Ground design/review work in individually inspected source files.
+    # This avoids asking a small local model to reason over the whole manifest at once.
+    evidence_report = None
+    if manifest and any(kind in goal.casefold() for kind in ("inspect", "design", "review")):
+        evidence_report = model_inspect_manifest(goal, inventory, manifest, headers)
+        if "inspect" in goal.casefold():
+            return evidence_report
     manifest_text = "\n\n".join(
         "===== WORKSPACE FILE: " + entry["path"] + " =====\n" + entry["content"]
         for entry in manifest
@@ -441,8 +445,13 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
         json.dumps(inventory, ensure_ascii=False) +
         "\n\nWORKSPACE FILE INDEX (" + str(len(manifest)) + " files):\n" +
         manifest_index +
-        "\n\nFULL WORKSPACE FILE CONTENTS FOLLOW. These are the actual files available to you; inspect them directly. Do not claim they are missing or inaccessible.\n" +
-        manifest_text
+        (
+            "\n\nSOURCE EVIDENCE REPORT (claims include exact quotations verified against the supplied files):\n" +
+            evidence_report["summary"]
+            if evidence_report is not None else
+            "\n\nFULL WORKSPACE FILE CONTENTS FOLLOW. These are the actual files available to you; inspect them directly. Do not claim they are missing or inaccessible.\n" +
+            manifest_text
+        )
     )
     messages = [
         {"role": "system", "content": ITERATION_PROMPT +
