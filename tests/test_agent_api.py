@@ -160,6 +160,21 @@ class AgentApiTests(unittest.TestCase):
         self.assertIn("os/net/tcp.c", requested[1])
         self.assertNotIn("os/platform/pci.h", result["summary"])
 
+    def test_source_inspection_path_with_sentence_period_is_matched(self):
+        manifest = [
+            {"path": "os/net/tcp.h", "content": "int network_tcp_send(void);\\n"},
+        ]
+        with patch.object(server.urllib.request, "urlopen") as mocked:
+            response = mocked.return_value.__enter__.return_value
+            response.read.return_value = json.dumps({
+                "choices": [{"message": {"content": json.dumps({"excerpts": []})}}]
+            }).encode("utf-8")
+            result = server.model_inspect_manifest(
+                "Inspect os/net/tcp.h.", {"architecture": "x86_64"},
+                manifest, {"Content-Type": "application/json"})
+        mocked.assert_called_once()
+        self.assertIn("1 task-scoped files", result["summary"])
+
     def test_source_inspection_fails_closed_when_task_paths_are_missing(self):
         manifest = [
             {"path": "os/net/tcp.h", "content": "int network_tcp_send(void);\\n"},
