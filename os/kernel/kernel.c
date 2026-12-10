@@ -622,9 +622,9 @@ static const char keymap[128] = {
     [0x14]='t',[0x15]='y',[0x16]='u',[0x17]='i',[0x18]='o',
     [0x19]='p',[0x1a]='[',[0x1b]=']',[0x1e]='a',[0x1f]='s',
     [0x20]='d',[0x21]='f',[0x22]='g',[0x23]='h',[0x24]='j',
-    [0x25]='k',[0x26]='l',[0x27]=';',[0x28]='\'',
-    [0x2c]='z',[0x2d]='x',[0x2e]='c',[0x2f]='v',[0x30]='b',
-    [0x31]='n',[0x32]='m',[0x33]=',[',[0x34]='.',[0x35]='/',[0x39]=' '
+    [0x25]='k',[0x26]='l',[0x27]=';',[0x2c]='z',[0x2d]='x',
+    [0x2e]='c',[0x2f]='v',[0x30]='b',[0x31]='n',[0x32]='m',
+    [0x33]=',',[0x34]='.',[0x35]='/',[0x39]=' '
 };
 
 static char keyboard_translate(uint8_t scan) {
@@ -632,11 +632,17 @@ static char keyboard_translate(uint8_t scan) {
     if (!keyboard_shift_active || value == 0) return value;
     if (value >= 'a' && value <= 'z') return (char)(value - 'a' + 'A');
     switch (scan) {
-        case 0x02: return '!';
-        case 0x03: return '@';
-        case 0x04: return '#';
-        case 0x05: return '
-
+        case 0x0c: return '_';
+        case 0x0d: return '+';
+        case 0x1a: return '{';
+        case 0x1b: return '}';
+        case 0x27: return ':';
+        case 0x33: return '<';
+        case 0x34: return '>';
+        case 0x35: return '?';
+        default: return value;
+    }
+}
 static uint32_t console_prompt_y(void) {
     return (uint32_t)(fb.height - 82 * fb.scale);
 }
