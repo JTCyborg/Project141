@@ -415,7 +415,7 @@ static void console_message(const char *message) {
 /* Persistent boot/network progress visible in the QEMU framebuffer. */
 static void fb_progress(uint32_t row, const char *message, uint32_t color) {
     if (!framebuffer_active) return;
-    uint64_t y = (360u + (uint64_t)row * 28u) * fb.scale;
+    uint64_t y = (300u + (uint64_t)row * 22u) * fb.scale;
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
     fb_fill(24u * fb.scale, y - 3u * fb.scale,
             fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
@@ -579,6 +579,8 @@ static uint8_t ai_plan_requested;
 static uint8_t ai_plan_received;
 static char ai_session_id[64];
 static char ai_session_token[96];
+static char ai_plan_summary[192];
+static uint32_t ai_plan_step_count;
 static uint8_t ai_tcp_stage;
 static uint16_t ai_tcp_local_port = 49152;
 static uint32_t ai_tcp_local_sequence = 0x14100010u;
@@ -903,6 +905,35 @@ static int network_json_get_string(const char *json, uint32_t length,
     return 0;
 }
 
+static uint32_t network_json_count_key_after(const char *json,
+                                                   uint32_t length,
+                                                   const char *start_key,
+                                                   const char *key) {
+    uint32_t start = 0;
+    uint16_t start_len = 0;
+    while (start_key[start_len] != 0) ++start_len;
+    for (uint32_t i = 0; i + start_len + 2u <= length; ++i) {
+        if (json[i] != '"') continue;
+        uint16_t j = 0;
+        while (j < start_len && json[i + 1u + j] == start_key[j]) ++j;
+        if (j == start_len && json[i + start_len + 1u] == '"') {
+            start = i + start_len + 2u;
+            break;
+        }
+    }
+    if (start == 0) return 0;
+    uint16_t key_len = 0;
+    while (key[key_len] != 0) ++key_len;
+    uint32_t count = 0;
+    for (uint32_t i = start; i + key_len + 2u <= length; ++i) {
+        if (json[i] != '"') continue;
+        uint16_t j = 0;
+        while (j < key_len && json[i + 1u + j] == key[j]) ++j;
+        if (j == key_len && json[i + key_len + 1u] == '"') ++count;
+    }
+    return count;
+}
+
 static uint16_t network_append_text(char *out, uint16_t pos,
                                     const char *value) {
     while (*value != 0) out[pos++] = *value++;
@@ -1194,9 +1225,25 @@ static void network_poll(void) {
                             network_text_contains(ai_http_response,
                                 ai_http_response_length, "\"plan\"")) {
                             ai_plan_received = 1;
+                            (void)network_json_get_string(ai_http_response,
+                                ai_http_response_length, "summary",
+                                ai_plan_summary, sizeof(ai_plan_summary));
+                            ai_plan_step_count = network_json_count_key_after(
+                                ai_http_response, ai_http_response_length,
+                                "steps", "id");
                             fb_progress(3, "AI PLAN: RECEIVED", rgb(95, 210, 160));
-                            fb_progress(4, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
+                            fb_progress(4, "PLAN SUMMARY:", rgb(170, 205, 238));
+                            fb_progress(5, ai_plan_summary[0] ? ai_plan_summary :
+                                        "SUMMARY UNAVAILABLE", rgb(95, 210, 160));
+                            fb_progress(6, "PLAN STEPS:", rgb(170, 205, 238));
                             serial_write("AI_GATEWAY_PLAN_RECEIVED\n");
+                            serial_write("AI_PLAN_SUMMARY ");
+                            serial_write(ai_plan_summary[0] ? ai_plan_summary : "(empty)");
+                            serial_write("\nAI_PLAN_STEP_COUNT ");
+                            serial_hex(ai_plan_step_count);
+                            serial_write("\n");
+                            fb_progress(7, "PLAN PARSED - REVIEW SERIAL LOG", rgb(95, 210, 160));
+                            fb_progress(8, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
                         }
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0) {
@@ -1349,7 +1396,7 @@ static int fb_console_init(void) {
     fb.width = mode->width;
     fb.height = mode->height;
     fb.pitch_pixels = mode->pitch / sizeof(uint32_t);
-    fb.scale = (mode->width >= 1024 && mode->height >= 700) ? 2 : 1;
+    fb.scale = (mode->width >= 1800 && mode->height >= 1000) ? 2 : 1;
     fb.background = rgb(10, 17, 30);
     fb.foreground = rgb(220, 230, 242);
 
