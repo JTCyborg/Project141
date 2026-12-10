@@ -197,10 +197,10 @@ class AgentApiTests(unittest.TestCase):
     def test_validate_iteration_accepts_bounded_source_file(self):
         value = server.validate_iteration({
             "summary": "Add a small documentation update",
-            "files": [{"path": "docs/agent-loop.md", "content": "# Agent loop\\n"}],
+            "files": [{"path": "os/agent/audit.c", "content": "/* RAM audit proposal */\\n"}],
             "jobs": ["python-tests"],
         })
-        self.assertEqual(value["files"][0]["path"], "docs/agent-loop.md")
+        self.assertEqual(value["files"][0]["path"], "os/agent/audit.c")
         self.assertEqual(value["jobs"], ["python-tests"])
 
     def test_validate_iteration_rejects_escape_and_arbitrary_jobs(self):
@@ -268,7 +268,7 @@ class AgentApiTests(unittest.TestCase):
     def test_iteration_prompt_is_task_driven_and_allows_inspection_only(self):
         self.assertIn("Treat the task as the sole scope", server.ITERATION_PROMPT)
         self.assertIn("For inspect, design, and review tasks", server.ITERATION_PROMPT)
-        self.assertIn("files=[] and jobs=[]", server.ITERATION_PROMPT)
+        self.assertIn("files=[] and jobs=[]", server.ITERATION_PROMPT)\n        self.assertIn("create it only under os/", server.ITERATION_PROMPT)
         self.assertNotIn("Create exactly one new Markdown file", server.ITERATION_PROMPT)
 
     def test_invalid_token_rejected(self):
