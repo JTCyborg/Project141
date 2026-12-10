@@ -2071,6 +2071,118 @@ static const char *ai_provider_names[6] = {
     "ANTHROPIC - API"
 };
 
+static void ai_connections_init(void) {
+    if (ai_connections_initialized) return;
+    for (uint32_t i = 0u; i < P141_AI_PROVIDER_COUNT; ++i)
+        p141_ai_connection_init(&ai_connections[i],
+                               (enum p141_ai_provider_id)i);
+    ai_connections_initialized = 1u;
+}
+
+static const char *ai_connection_field_name(uint8_t field) {
+    static const char *names[] = {"HOST / IP", "PORT", "MODEL ID", "API KEY"};
+    return field < 4u ? names[field] : "UNKNOWN";
+}
+
+static uint8_t ai_connection_field_count(void) {
+    const struct p141_ai_provider_definition *definition =
+        p141_ai_provider_get((enum p141_ai_provider_id)ai_provider_selected_index);
+    return definition && definition->auth != P141_AI_AUTH_NONE ? 4u : 3u;
+}
+
+static int ai_parse_ipv4(const char *text, uint8_t out[4]) {
+    uint32_t part = 0u, digits = 0u, octet = 0u;
+    if (!text || !out) return 0;
+    for (;;) {
+        char c = *text++;
+        if (c >= '0' && c <= '9') {
+            part = part * 10u + (uint32_t)(c - '0');
+            if (part > 255u || ++digits > 3u) return 0;
+        } else if (c == '.' || c == 0) {
+            if (digits == 0u || octet >= 4u) return 0;
+            out[octet++] = (uint8_t)part;
+            part = 0u;
+            digits = 0u;
+            if (c == 0) break;
+        } else return 0;
+    }
+    return octet == 4u;
+}
+
+static void ai_connection_value_redraw(void) {
+    if (!framebuffer_active) return;
+    fb_progress(1, "EDIT AI CONNECTION PROFILE - RUNTIME ONLY",
+                rgb(235, 190, 90));
+    fb_progress(2, "TYPE VALUE; ENTER APPLY; ESC CANCEL",
+                rgb(170, 205, 238));
+    char line[160];
+    uint32_t n = 0u;
+    line[0] = 0;
+    fb_append_text(line, sizeof(line), &n,
+                   ai_connection_field_name(ai_connection_edit_field));
+    fb_append_text(line, sizeof(line), &n, ": ");
+    if (ai_connection_edit_field == 3u) {
+        fb_append_text(line, sizeof(line), &n, "[");
+        for (uint32_t i = 0u; i < command_length && n + 2u < sizeof(line); ++i)
+            line[n++] = '*';
+        line[n] = ']';
+        line[n + 1u] = 0;
+    } else {
+        fb_append_text(line, sizeof(line), &n, command_line);
+    }
+    fb_progress(4, line, rgb(95, 210, 160));
+}
+
+static int ai_connection_value_apply(void) {
+    struct p141_ai_connection *connection =
+        &ai_connections[ai_provider_selected_index];
+    command_line[command_length] = 0;
+    if (ai_connection_edit_field == 0u) {
+        uint32_t length = command_length;
+        if (length == 0u || length >= sizeof(connection->host)) return 0;
+        for (uint32_t i = 0u; i < length; ++i) {
+            char c = command_line[i];
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '.' || c == '-'))
+                return 0;
+        }
+        if (connection->provider == P141_AI_OLLAMA) {
+            uint8_t address[4];
+            if (!ai_parse_ipv4(command_line, address)) return 0;
+            for (uint32_t i = 0u; i < 4u; ++i)
+                ollama_server_ip[i] = address[i];
+        }
+        for (uint32_t i = 0u; i < sizeof(connection->host); ++i)
+            connection->host[i] = i < length ? command_line[i] : 0;
+    } else if (ai_connection_edit_field == 1u) {
+        uint32_t value = 0u;
+        if (command_length == 0u) return 0;
+        for (uint32_t i = 0u; i < command_length; ++i) {
+            if (command_line[i] < '0' || command_line[i] > '9') return 0;
+            value = value * 10u + (uint32_t)(command_line[i] - '0');
+            if (value > 65535u) return 0;
+        }
+        if (value == 0u) return 0;
+        connection->port = (uint16_t)value;
+        if (connection->provider == P141_AI_OLLAMA)
+            ollama_server_port = (uint16_t)value;
+    } else if (ai_connection_edit_field == 2u) {
+        if (command_length == 0u || command_length >= sizeof(connection->model))
+            return 0;
+        for (uint32_t i = 0u; i < sizeof(connection->model); ++i)
+            connection->model[i] = i < command_length ? command_line[i] : 0;
+    } else if (ai_connection_edit_field == 3u) {
+        for (uint32_t i = 0u; i < sizeof(connection->api_key); ++i)
+            connection->api_key[i] = i < command_length ? command_line[i] : 0;
+    }
+    serial_write("AI_CONNECTION_PROFILE_UPDATED provider=");
+    serial_write(p141_ai_provider_get(connection->provider)->name);
+    serial_write(" field=");
+    serial_write(ai_connection_field_name(ai_connection_edit_field));
+    serial_write("\n");
+    return 1;
+}
+
 static void ai_provider_menu_redraw(void) {
     static const char *auth_names[] = {
         "NONE", "BEARER TOKEN", "QUERY API KEY", "ANTHROPIC API KEY"
