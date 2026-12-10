@@ -412,6 +412,25 @@ static void console_message(const char *message) {
     fb_text(24 * fb.scale, y, message, rgb(170, 205, 238));
 }
 
+/* Persistent boot/network progress visible in the QEMU framebuffer. */
+static void fb_progress(uint32_t row, const char *message, uint32_t color) {
+    if (!framebuffer_active) return;
+    uint64_t y = (260u + (uint64_t)row * 28u) * fb.scale;
+    if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
+    fb_fill(24u * fb.scale, y - 3u * fb.scale,
+            fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
+    fb_text(24u * fb.scale, y, message, color);
+}
+
+static void fb_progress_init(void) {
+    const uint32_t label = rgb(135, 165, 198);
+    fb_progress(0, "NETWORK: WAITING FOR DHCP", label);
+    fb_progress(1, "AI GATEWAY: NOT CONNECTED", label);
+    fb_progress(2, "AI SESSION: NOT CREATED", label);
+    fb_progress(3, "AI PLAN: WAITING", label);
+    fb_progress(4, "WHEN PLAN IS RECEIVED: SAFE TO CLOSE QEMU", label);
+}
+
 static int command_equals(const char *a, const char *b) {
     while (*a && *b) {
         char ca = *a++, cb = *b++;
@@ -526,6 +545,7 @@ static void network_dhcp_start(void) {
     option[9] = 255;
 
     int result = virtio_net_send(frame, (uint16_t)(14 + ip_length));
+    fb_progress(0, "NETWORK: REQUESTING DHCP ADDRESS", rgb(235, 190, 90));
     serial_write("DHCP_DISCOVER_TX result=");
     serial_hex((uint64_t)(uint32_t)result);
     serial_write("\n");
@@ -717,6 +737,7 @@ static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
         }
         network_config.lease_seconds = lease_seconds;
         network_config.configured = 1;
+        fb_progress(0, "NETWORK: DHCP CONFIGURED", rgb(95, 210, 160));
         serial_write("DHCP_ACK_RX address=");
         serial_ipv4(network_config.address);
         serial_write(" mask=");
@@ -951,6 +972,7 @@ static void network_poll(void) {
             network_ip_equal(arp_sender_ip, network_config.gateway)) {
             for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
             gateway_mac_ready = 1;
+            fb_progress(1, "AI GATEWAY: NETWORK ROUTE READY", rgb(95, 210, 160));
             network_icmp_ping_gateway();
             network_ai_tcp_connect();
         }
@@ -1335,7 +1357,7 @@ static void fb_show_boot_info(void) {
     y += 22 * fb.scale;
     fb_text(x, y, "PROJECT141_BOOT_OK", accent);
     y += line;
-    fb_text(x, y, "KERNEL HALTED SAFELY", accent);
+    fb_text(x, y, "NETWORK AND AI AGENT STATUS", accent);
 
     fb_text(x, fb.height - 28 * fb.scale,
             "FRAMEBUFFER ACTIVE - SERIAL COM1 ACTIVE", label);
@@ -1600,7 +1622,8 @@ void _start(void) {
     if (fb_console_init()) {
         framebuffer_active = 1;
         fb_show_boot_info();
-        console_message("TYPE HELP AND PRESS ENTER");
+        fb_progress_init();
+        console_message("AI AGENT RUNNING - WATCH STATUS ABOVE");
         console_draw_prompt();
         serial_write("FRAMEBUFFER_CONSOLE_OK\n");
     } else {
