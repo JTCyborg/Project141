@@ -12,6 +12,7 @@
 #include "dns.h"
 #include "tcp.h"
 #include "agent.h"
+#include "workspace.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -298,6 +299,15 @@ static volatile struct limine_rsdp_request rsdp_request = {
     .id = LIMINE_RSDP_REQUEST_ID,
     .revision = 0,
     .response = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_module_request workspace_module_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
+    .revision = 0,
+    .response = 0,
+    .internal_module_count = 0,
+    .internal_modules = 0
 };
 
 __attribute__((used, section(".limine_requests")))
@@ -1822,6 +1832,37 @@ void _start(void) {
         }
     } else {
         serial_write("Memory map: response unavailable\n");
+    }
+
+    if (workspace_module_request.response == 0 ||
+        workspace_module_request.response->module_count == 0 ||
+        workspace_module_request.response->modules == 0 ||
+        workspace_module_request.response->modules[0] == 0 ||
+        workspace_module_request.response->modules[0]->address == 0 ||
+        workspace_module_request.response->modules[0]->size >
+            AGENT_WORKSPACE_MAX_TOTAL_SIZE + 4096u ||
+        !agent_workspace_load(
+            (const uint8_t *)workspace_module_request.response->modules[0]->address,
+            (uint32_t)workspace_module_request.response->modules[0]->size)) {
+        serial_write("AI_WORKSPACE_MODULE_INVALID_OR_MISSING\\n");
+    } else {
+        serial_write("AI_WORKSPACE_MODULE_LOADED files=");
+        serial_hex(agent_workspace_count());
+        serial_write(" source_bytes=");
+        serial_hex(agent_workspace_total_size());
+        serial_write(" module_bytes=");
+        serial_hex(workspace_module_request.response->modules[0]->size);
+        serial_write("\\n");
+        for (uint32_t workspace_i = 0;
+             workspace_i < agent_workspace_count(); ++workspace_i) {
+            const struct agent_workspace_file *workspace_file =
+                agent_workspace_get(workspace_i);
+            serial_write("AI_WORKSPACE_FILE path=");
+            serial_write(workspace_file->path);
+            serial_write(" bytes=");
+            serial_hex(workspace_file->size);
+            serial_write("\\n");
+        }
     }
 
     if (pmm_init(memmap_request.response) != 0) {
