@@ -11,6 +11,7 @@
 #include "udp.h"
 #include "dns.h"
 #include "tcp.h"
+#include "agent.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -1325,7 +1326,16 @@ static void network_poll(void) {
                                 ai_http_response, ai_http_response_length,
                                 ai_plan_steps, sizeof(ai_plan_steps) /
                                 sizeof(ai_plan_steps[0]));
-                            if (parsed_steps >= 0) {
+                            int queue_valid = parsed_steps > 0;
+                            agent_plan_reset();
+                            for (int step_i = 0; queue_valid && step_i < parsed_steps;
+                                 ++step_i) {
+                                queue_valid = agent_plan_add(
+                                    ai_plan_steps[step_i].id,
+                                    ai_plan_steps[step_i].kind,
+                                    ai_plan_steps[step_i].description);
+                            }
+                            if (queue_valid && agent_plan_finalize()) {
                                 ai_plan_received = 1;
                                 ai_plan_step_count = (uint32_t)parsed_steps;
                             fb_progress(3, "AI PLAN: RECEIVED", rgb(95, 210, 160));
@@ -1354,7 +1364,23 @@ static void network_poll(void) {
                                     ai_plan_steps[step_i].description,
                                     rgb(95, 210, 160));
                             }
-                            fb_progress(19, "DONE - SAFE TO CLOSE QEMU", rgb(95, 210, 160));
+                            uint32_t selected_index = 0;
+                            const struct agent_plan_step *selected_step = 0;
+                            if (agent_plan_claim_next(&selected_index, &selected_step) == 1) {
+                                serial_write("AI_AGENT_TASK_SELECTED index=");
+                                serial_hex(selected_index + 1u);
+                                serial_write(" id=");
+                                serial_write(selected_step->id);
+                                serial_write(" kind=");
+                                serial_write(selected_step->kind);
+                                serial_write("\\n");
+                                fb_progress(19, "NATIVE AGENT: FIRST TASK CLAIMED",
+                                            rgb(95, 210, 160));
+                            } else {
+                                serial_write("AI_AGENT_TASK_SELECTION_FAILED\\n");
+                                fb_progress(19, "NATIVE AGENT: TASK SELECTION FAILED",
+                                            rgb(235, 110, 100));
+                            }
                             } else {
                                 serial_write("AI_PLAN_STEP_PARSE_FAILED\n");
                             }
