@@ -8,6 +8,7 @@
 #include "virtio_net.h"
 #include "arp.h"
 #include "ipv4.h"
+#include "udp.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -541,6 +542,8 @@ static struct network_ipv4_config network_config;
 static uint8_t dhcp_request_sent;
 static uint8_t gateway_mac[6];
 static uint8_t gateway_mac_ready;
+static uint8_t dns_query_sent;
+static uint8_t dns_response_received;
 
 static void serial_ipv4(const uint8_t *ip) {
     for (uint32_t i = 0; i < 4; ++i) {
@@ -742,6 +745,26 @@ static void network_icmp_ping_gateway(void) {
     serial_write("\n");
 }
 
+
+static void network_dns_query(void) {
+    static const uint8_t query[] = {
+        0x01,0x41, 0x01,0x00, 0x00,0x01, 0x00,0x00,
+        0x00,0x00, 0x00,0x00,
+        7,'e','x','a','m','p','l','e',
+        3,'c','o','m', 0x00, 0x00,0x01, 0x00,0x01
+    };
+    if (dns_query_sent || !gateway_mac_ready) return;
+    if ((network_config.dns[0] | network_config.dns[1] |
+         network_config.dns[2] | network_config.dns[3]) == 0) return;
+    int result = network_udp_send(gateway_mac, network_config.address,
+                                  network_config.dns, 53000, 53,
+                                  query, sizeof(query), 0x0143);
+    serial_write("DNS_QUERY_TX result=");
+    serial_hex((uint64_t)(uint32_t)result);
+    serial_write("\\n");
+    if (result > 0) dns_query_sent = 1;
+}
+
 static void network_poll(void) {
     int length = virtio_net_receive(network_rx_buffer,
                                     sizeof(network_rx_buffer));
@@ -771,6 +794,7 @@ static void network_poll(void) {
                 for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
                 gateway_mac_ready = 1;
                 network_icmp_ping_gateway();
+                network_dns_query();
             }
         }
     }
@@ -787,6 +811,31 @@ static void network_poll(void) {
             serial_write("ICMP_ECHO_REPLY_RX address=");
             serial_ipv4(source_ip);
             serial_write("\n");
+        }
+    }
+
+    uint8_t source_ip[4], destination_ip[4], protocol;
+    const uint8_t *ip_payload;
+    uint16_t ip_payload_length;
+    if (network_ipv4_process(network_rx_buffer, (uint32_t)length,
+                             source_ip, destination_ip, &protocol,
+                             &ip_payload, &ip_payload_length) && protocol == 17) {
+        uint16_t source_port, destination_port, udp_payload_length;
+        const uint8_t *udp_payload;
+        if (network_udp_process(source_ip, destination_ip, ip_payload,
+                                ip_payload_length, &source_port,
+                                &destination_port, &udp_payload,
+                                &udp_payload_length) &&
+            source_port == 53 && destination_port == 53000 &&
+            udp_payload_length >= 12 &&
+            udp_payload[0] == 0x01 && udp_payload[1] == 0x41 &&
+            (udp_payload[2] & 0x80u) != 0) {
+            dns_response_received = 1;
+            serial_write("DNS_RESPONSE_RX bytes=");
+            serial_hex(udp_payload_length);
+            serial_write(" server=");
+            serial_ipv4(source_ip);
+            serial_write("\\n");
         }
     }
     if (network_rx_packets <= 16) {
