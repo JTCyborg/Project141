@@ -7,6 +7,7 @@
 #include "pci.h"
 #include "virtio_net.h"
 #include "arp.h"
+#include "ipv4.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -538,6 +539,8 @@ struct network_ipv4_config {
 
 static struct network_ipv4_config network_config;
 static uint8_t dhcp_request_sent;
+static uint8_t gateway_mac[6];
+static uint8_t gateway_mac_ready;
 
 static void serial_ipv4(const uint8_t *ip) {
     for (uint32_t i = 0; i < 4; ++i) {
@@ -709,6 +712,36 @@ static void network_dhcp_process(const uint8_t *frame, uint32_t length) {
     }
 }
 
+
+static uint16_t network_checksum(const uint8_t *data, uint32_t length) {
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i + 1 < length; i += 2)
+        sum += ((uint32_t)data[i] << 8) | data[i + 1];
+    if (length & 1u) sum += (uint32_t)data[length - 1] << 8;
+    while (sum >> 16) sum = (sum & 0xffffu) + (sum >> 16);
+    return (uint16_t)~sum;
+}
+
+static void network_icmp_ping_gateway(void) {
+    uint8_t packet[16];
+    volatile uint8_t *clear = packet;
+    for (uint32_t i = 0; i < sizeof(packet); ++i) clear[i] = 0;
+    packet[0] = 8;
+    packet[4] = 0x01; packet[5] = 0x41;
+    packet[6] = 0; packet[7] = 1;
+    packet[8] = 'P'; packet[9] = '1';
+    packet[10] = '4'; packet[11] = '1';
+    uint16_t sum = network_checksum(packet, sizeof(packet));
+    packet[2] = (uint8_t)(sum >> 8);
+    packet[3] = (uint8_t)sum;
+    int result = network_ipv4_send(gateway_mac, network_config.address,
+                                   network_config.gateway, 1, packet,
+                                   sizeof(packet), 0x0141);
+    serial_write("ICMP_ECHO_REQUEST_TX result=");
+    serial_hex((uint64_t)(uint32_t)result);
+    serial_write("\n");
+}
+
 static void network_poll(void) {
     int length = virtio_net_receive(network_rx_buffer,
                                     sizeof(network_rx_buffer));
@@ -730,6 +763,31 @@ static void network_poll(void) {
             serial_hex(arp_sender_mac[i]);
         }
         serial_write("\n");
+        if (!gateway_mac_ready) {
+            uint8_t is_gateway = 1;
+            for (uint32_t i = 0; i < 4; ++i)
+                if (arp_sender_ip[i] != network_config.gateway[i]) is_gateway = 0;
+            if (is_gateway) {
+                for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
+                gateway_mac_ready = 1;
+                network_icmp_ping_gateway();
+            }
+        }
+    }
+    uint8_t source_ip[4], destination_ip[4], protocol;
+    const uint8_t *ip_payload;
+    uint16_t ip_payload_length;
+    if (network_ipv4_process(network_rx_buffer, (uint32_t)length,
+                             source_ip, destination_ip, &protocol,
+                             &ip_payload, &ip_payload_length)) {
+        if (protocol == 1 && ip_payload_length >= 8 &&
+            ip_payload[0] == 0 && ip_payload[1] == 0 &&
+            ip_payload[4] == 0x01 && ip_payload[5] == 0x41 &&
+            network_checksum(ip_payload, ip_payload_length) == 0) {
+            serial_write("ICMP_ECHO_REPLY_RX address=");
+            serial_ipv4(source_ip);
+            serial_write("\n");
+        }
     }
     if (network_rx_packets <= 16) {
         uint16_t ether_type = 0;
