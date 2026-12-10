@@ -125,6 +125,11 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    # The first native task is repository inspection. A single prompt containing
+    # every source file was too large/ambiguous for the small local model, so
+    # inspect each supplied file in its own bounded request.
+    if "repository structure" in goal.casefold() and "analyze" in goal.casefold():
+        return model_inspect_manifest(goal, inventory, manifest, headers)
     payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 2048,
                "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
                "messages": messages, "response_format": {"type": "json_object"}}
@@ -301,6 +306,92 @@ def decode_model_object(content: Any, finish_reason: Any = None) -> dict[str, An
     preview = text[:600].replace("\\n", " ")
     reason = f"; finish_reason={finish_reason}" if finish_reason is not None else ""
     raise ApiError(502, "model_iteration_invalid_json" + reason + "; preview=" + preview)
+
+
+
+def model_inspect_manifest(goal: str, inventory: dict[str, Any],
+                           manifest: list[dict[str, str]],
+                           headers: dict[str, str]) -> dict[str, Any]:
+    """Inspect one source file per model call to keep prompts small and focused."""
+    if not manifest:
+        return {"summary": "The native RAM workspace is empty; no source inspection was possible.",
+                "files": [], "jobs": []}
+
+    findings: list[str] = []
+    reasoning_effort = os.environ.get("PROJECT141_REASONING_EFFORT", "none")
+    for index, entry in enumerate(manifest, start=1):
+        path = entry["path"]
+        content = entry["content"]
+        prompt = (
+            "You are inspecting exactly one real source file from Project141. "
+            "Read the supplied file content, not just its name. Identify its purpose, "
+            "important functions/data structures, direct dependencies visible in this "
+            "file, and concrete implementation risks or observations. Do not invent "
+            "facts about files not shown. If the file is a header, describe its API. "
+            "Return one JSON object only: {\\"summary\\":\\"concise findings\\","
+            "\\"files\\":[],\\"jobs\\":[]}. No proposed changes are requested. "
+            "The complete file is included below."
+        )
+        user = (
+            "PROJECT TASK:\\n" + goal.strip() +
+            "\\n\\nHARDWARE INVENTORY (unknown values must remain unknown):\\n" +
+            json.dumps(inventory, ensure_ascii=False) +
+            "\\n\\nFILE " + str(index) + " OF " + str(len(manifest)) +
+            "\\nPATH: " + path +
+            "\\nSIZE: " + str(len(content.encode("utf-8"))) + " bytes" +
+            "\\n\\nBEGIN FILE CONTENT\\n" + content + "\\nEND FILE CONTENT"
+        )
+        payload = {
+            "model": MODEL_NAME,
+            "temperature": 0.0,
+            "max_tokens": 1536,
+            "reasoning_effort": reasoning_effort,
+            "messages": [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": user},
+            ],
+            "response_format": {"type": "json_object"},
+        }
+        request = urllib.request.Request(
+            MODEL_ENDPOINT, data=json.dumps(payload).encode("utf-8"),
+            headers=headers, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                raw = json.loads(response.read(1024 * 1024).decode("utf-8"))
+            choices = raw.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ApiError(502, "inspect_missing_choices")
+            message = choices[0].get("message")
+            if not isinstance(message, dict):
+                raise ApiError(502, "inspect_missing_message")
+            value = decode_model_object(message.get("content"),
+                                        choices[0].get("finish_reason"))
+            summary = value.get("summary")
+            if not isinstance(summary, str) or not summary.strip():
+                raise ApiError(502, "inspect_invalid_summary")
+            findings.append(path + ": " + summary.strip()[:1200])
+            print("project141-ai-server: MODEL_INSPECT_FILE "
+                  "index=" + str(index) + "/" + str(len(manifest)) +
+                  " path=" + path + " status=ok", flush=True)
+        except (ApiError, urllib.error.URLError, TimeoutError,
+                KeyError, IndexError, TypeError, ValueError) as exc:
+            detail = exc.message if isinstance(exc, ApiError) else str(exc)
+            findings.append(path + ": model inspection failed (" + detail[:240] + ")")
+            print("project141-ai-server: MODEL_INSPECT_FILE "
+                  "index=" + str(index) + "/" + str(len(manifest)) +
+                  " path=" + path + " status=failed detail=" + detail[:240],
+                  flush=True)
+
+    successful = sum("model inspection failed (" not in item for item in findings)
+    total_bytes = sum(len(entry["content"].encode("utf-8")) for entry in manifest)
+    summary = (
+        "Per-file source inspection completed: " + str(successful) + "/" +
+        str(len(manifest)) + " model analyses succeeded; " +
+        str(len(manifest)) + " files, " + str(total_bytes) +
+        " source bytes were supplied.\\n" + "\\n".join(findings)
+    )
+    return {"summary": summary[:4000], "files": [], "jobs": []}
 
 
 def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]]) -> dict[str, Any]:
