@@ -1072,19 +1072,46 @@ static void console_execute(void) {
 }
 
 static void keyboard_process_scancode(uint8_t scan) {
+    if (scan == 0x2a || scan == 0x36) {
+        keyboard_shift_active = 1u;
+        return;
+    }
+    if (scan == 0xaa || scan == 0xb6) {
+        keyboard_shift_active = 0u;
+        return;
+    }
     if (scan == 0xe0) {
-        keyboard_extended_prefix = 1;
+        keyboard_extended_prefix = 1u;
         return;
     }
     if (keyboard_extended_prefix) {
-        keyboard_extended_prefix = 0;
-        if ((scan & 0x80u) != 0) return;
+        keyboard_extended_prefix = 0u;
+        if ((scan & 0x80u) != 0u) return;
         if (ai_provider_selection_active) {
-            if (scan == 0x48 && ai_provider_selected_index > 0u) {
-                --ai_provider_selected_index; ai_provider_menu_redraw();
-            } else if (scan == 0x50 && ai_provider_selected_index < 5u) {
-                ++ai_provider_selected_index; ai_provider_menu_redraw();
-            } else if (scan == 0x1c) ai_provider_confirm("arrows-enter");
+            if (ai_connection_value_mode) return;
+            if (ai_connection_edit_mode) {
+                uint8_t count = ai_connection_field_count();
+                if (scan == 0x48 && ai_connection_edit_field > 0u)
+                    --ai_connection_edit_field;
+                else if (scan == 0x50 && ai_connection_edit_field + 1u < count)
+                    ++ai_connection_edit_field;
+                else if (scan == 0x1c) {
+                    ai_connection_value_mode = 1u;
+                    command_length = 0u;
+                    command_line[0] = 0;
+                    ai_connection_value_redraw();
+                    return;
+                }
+            } else {
+                if (scan == 0x48 && ai_provider_selected_index > 0u)
+                    --ai_provider_selected_index;
+                else if (scan == 0x50 &&
+                         ai_provider_selected_index + 1u < P141_AI_PROVIDER_COUNT)
+                    ++ai_provider_selected_index;
+                else if (scan == 0x1c)
+                    ai_provider_confirm("arrows-enter");
+            }
+            ai_provider_menu_redraw();
             return;
         }
         if (!ollama_model_selection_active) return;
@@ -1100,24 +1127,80 @@ static void keyboard_process_scancode(uint8_t scan) {
         }
         return;
     }
-    if ((scan & 0x80) != 0) return;
-    if (scan == 0x01 && ai_provider_selection_active) {
-        ai_provider_selection_active = 0u;
-        console_message("AI CONNECTIONS CLOSED");
-        console_draw_prompt();
+    if ((scan & 0x80u) != 0u) return;
+
+    if (ai_provider_selection_active && ai_connection_value_mode) {
+        if (scan == 0x01) {
+            ai_connection_value_mode = 0u;
+            command_length = 0u;
+            command_line[0] = 0;
+            ai_provider_menu_redraw();
+            return;
+        }
+        if (scan == 0x0e) {
+            if (command_length != 0u) command_line[--command_length] = 0;
+            ai_connection_value_redraw();
+            return;
+        }
+        if (scan == 0x1c) {
+            if (!ai_connection_value_apply()) {
+                fb_progress(5, "INVALID VALUE - CORRECT IT OR PRESS ESC",
+                            rgb(240, 110, 110));
+                return;
+            }
+            ai_connection_value_mode = 0u;
+            command_length = 0u;
+            command_line[0] = 0;
+            ai_provider_menu_redraw();
+            return;
+        }
+        char value = keyboard_translate(scan);
+        if (value != 0 && command_length + 1u < sizeof(command_line)) {
+            command_line[command_length++] = value;
+            command_line[command_length] = 0;
+            ai_connection_value_redraw();
+        }
         return;
     }
+
+    if (ai_provider_selection_active) {
+        if (scan == 0x01) {
+            if (ai_connection_edit_mode) {
+                ai_connection_edit_mode = 0u;
+                ai_provider_menu_redraw();
+            } else {
+                ai_provider_selection_active = 0u;
+                console_message("AI CONNECTIONS CLOSED");
+                console_draw_prompt();
+            }
+            return;
+        }
+        if (ai_connection_edit_mode) {
+            if (scan == 0x1c) {
+                ai_connection_value_mode = 1u;
+                command_length = 0u;
+                command_line[0] = 0;
+                ai_connection_value_redraw();
+            }
+            return;
+        }
+        if (scan == 0x12) {
+            ai_connection_edit_mode = 1u;
+            ai_connection_edit_field = 0u;
+            ai_provider_menu_redraw();
+        } else if (scan >= 0x02 && scan <= 0x07) {
+            ai_provider_selected_index = (uint32_t)(scan - 0x02u);
+            ai_provider_menu_redraw();
+        } else if (scan == 0x1c) {
+            ai_provider_confirm("enter");
+        }
+        return;
+    }
+
     if (scan == 0x01 && ollama_model_selection_active) {
         ollama_model_selection_active = 0u;
         console_message("AI MODEL LIST CLOSED");
         console_draw_prompt();
-        return;
-    }
-    if (ai_provider_selection_active) {
-        if (scan >= 0x02 && scan <= 0x07) {
-            ai_provider_selected_index = (uint32_t)(scan - 0x02u);
-            ai_provider_confirm("digit");
-        } else if (scan == 0x1c) ai_provider_confirm("enter");
         return;
     }
     if (ollama_model_selection_active) {
@@ -1137,18 +1220,17 @@ static void keyboard_process_scancode(uint8_t scan) {
         return;
     }
     if (scan == 0x0e) {
-        if (command_length != 0) command_line[--command_length] = 0;
+        if (command_length != 0u) command_line[--command_length] = 0;
         console_draw_prompt();
         return;
     }
-    if (scan < sizeof(keymap) && keymap[scan] != 0 &&
-        command_length + 1 < sizeof(command_line)) {
-        command_line[command_length++] = keymap[scan];
+    char typed = keyboard_translate(scan);
+    if (typed != 0 && command_length + 1u < sizeof(command_line)) {
+        command_line[command_length++] = typed;
         command_line[command_length] = 0;
         console_draw_prompt();
     }
 }
-
 static void write_be16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)(value >> 8);
     p[1] = (uint8_t)value;
