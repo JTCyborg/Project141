@@ -143,6 +143,9 @@ def main():
     workspace=a.workspace.resolve() if a.workspace else source.parent/(source.name+"-agent-work-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     if workspace==source or source in workspace.parents or workspace in source.parents or workspace.exists():
         raise RuntimeError("workspace must be a new directory separate from source checkout")
+    clean=subprocess.run(["git","-C",str(source),"diff","--quiet","HEAD","--"])
+    if clean.returncode:
+        raise RuntimeError("source checkout has tracked modifications; commit or stash them before starting the agent")
     base_result=subprocess.run(["git","-C",str(source),"rev-parse","HEAD"],capture_output=True,text=True,check=True)
     base_commit=base_result.stdout.strip()
     if len(base_commit)!=40: raise RuntimeError("could not identify source Git commit for reverse synchronization")
