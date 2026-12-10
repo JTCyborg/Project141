@@ -53,6 +53,20 @@ int main(void) {
     assert(agent_plan_count_state(AGENT_STEP_SUCCEEDED) == 2);
 
     agent_plan_reset();
+    assert(agent_plan_add("build-1", "build", "Build kernel"));
+    assert(agent_plan_add("review-1", "review", "Review result"));
+    assert(agent_plan_finalize());
+    assert(agent_plan_claim_next(&index, &step) == 1);
+    assert(agent_plan_block(index));
+    assert(agent_plan_count_state(AGENT_STEP_BLOCKED) == 1);
+    assert(agent_plan_claim_next(&index, &step) == 1);
+    assert(index == 1);
+    assert(agent_plan_complete(index, 1));
+    assert(agent_plan_count_state(AGENT_STEP_SUCCEEDED) == 1);
+    assert(agent_plan_count_state(AGENT_STEP_BLOCKED) == 1);
+    assert(agent_plan_claim_next(&index, &step) == 0);
+
+    agent_plan_reset();
     for (uint32_t i = 0; i < AGENT_PLAN_MAX_STEPS; ++i) {
         char id[16];
         id[0] = 's'; id[1] = '0' + (char)i; id[2] = 0;
