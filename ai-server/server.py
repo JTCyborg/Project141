@@ -777,7 +777,7 @@ int audit_read(uint32_t index, struct audit_record *record)
     result = {
         "summary": (
             "The model did not return both required files. The gateway supplied its "
-            "fixed, bounded audit-log fallback: 24 append-only volatile RAM records, "
+            "fixed, bounded audit-log fallback: 64 append-only volatile RAM records, "
             "validated inputs, deterministic FNV-1a content hashes, and no disk or "
             "runtime execution. This is a source proposal, not an applied or tested "
             "kernel change."
