@@ -562,7 +562,7 @@ static void network_dhcp_request(const uint8_t *requested_ip,
     uint8_t *ip = &frame[14];
     uint8_t *udp = ip + 20;
     uint8_t *bootp = udp + 8;
-    const uint16_t dhcp_length = 259;
+    const uint16_t dhcp_length = 262;
     const uint16_t udp_length = (uint16_t)(8 + dhcp_length);
     const uint16_t ip_length = (uint16_t)(20 + udp_length);
 
