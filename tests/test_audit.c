@@ -27,7 +27,7 @@ int main(void)
     assert(record.content[0] == 0x41u);
     assert(record.content[1] == 0x42u);
     assert(record.content[2] == 0x43u);
-    assert(record.content_hash != 0u);
+    assert(record.content_hash == 0x5c842f6bu); /* FNV-1a("ABC") */
 
     assert(audit_append(124u, AUDIT_EVENT_TASK_OUTCOME, "step-1",
                         "completed", AUDIT_STATUS_SUCCESS, 0,
