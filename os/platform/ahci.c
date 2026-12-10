@@ -231,8 +231,8 @@ int ahci_init(const struct pci_device_info *device) {
     if((bar5&1u)!=0||(bar5&6u)==4u)return -2;
     uint64_t base=(uint64_t)(bar5&~0x0fu);
     if(base==0||base>=PMM_MAX_PHYS)return -3;
-    uint64_t mapped=vmm_map_physical(base);
-    if(!mapped)return -4;
+    uint64_t mapped=vmm_map_mmio(base);
+    if(!mapped || !vmm_map_mmio(base + 0x1000ULL))return -4;
     hba=(volatile struct ahci_hba_memory *)(uintptr_t)mapped;
     controller_info.mmio_physical=base;
     controller_info.version=hba->vs;
