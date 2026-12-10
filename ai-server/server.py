@@ -256,8 +256,8 @@ def validate_iteration(value: Any) -> dict[str, Any]:
     if not isinstance(files, list) or len(files) > 5 or not isinstance(jobs, list):
         raise ApiError(502, "invalid_iteration_fields")
     total, seen, checked = 0, set(), []
-    # The native kernel workspace accepts only bounded os/ source paths.
-    # Keep gateway proposals inside the same contract so rejected changes fail early.\n    allowed_roots = ("os/",)
+    # Keep gateway proposals inside the native RAM workspace contract.
+    allowed_roots = ("os/",)
     allowed_ext = {".md", ".c", ".h", ".S", ".sh", ".py", ".yml", ".yaml", ".json", ".ld", ".conf", ".txt"}
     import posixpath
     for item in files:
@@ -270,13 +270,13 @@ def validate_iteration(value: Any) -> dict[str, Any]:
         if (normalized != path or path.startswith("/") or path.startswith("../")
                 or "\\" in path or not any(path == root or path.startswith(root) for root in allowed_roots)
                 or posixpath.splitext(path)[1] not in allowed_ext
-                or path in seen or len(content.encode("utf-8")) > 65536):
+                or path in seen or len(content.encode("utf-8")) > 8192):
             raise ApiError(502, "file_change_path_or_size_rejected")
         if path.startswith(("agent/", "ai-server/")):
             raise ApiError(502, "agent_and_gateway_are_protected")
         seen.add(path)
         total += len(content.encode("utf-8"))
-        if total > 160 * 1024:
+        if total > 48 * 1024:
             raise ApiError(502, "iteration_changes_too_large")
         checked.append({"path": path, "content": content})
     allowed_jobs = {"python-tests", "wsl-build"}
