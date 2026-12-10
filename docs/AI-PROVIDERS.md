@@ -43,6 +43,18 @@ or a tested TLS transport. The IPv4 transmit path is limited to one
 non-fragmented packet. TLS cannot safely be layered on top and called complete
 until these prerequisites are addressed.
 
+### Current TCP baseline
+
+The native packet decoder now rejects TCP segments with non-zero reserved
+header bits, while preserving the NS bit, and validates the TCP pseudo-header
+checksum and declared data offset. Native regression tests cover a valid
+segment, a valid options-length header, malformed reserved bits, undersized
+and truncated headers, and payload corruption.
+
+This is packet validation only. It does not add TCP connection reliability,
+retransmission, receive-window accounting, duplicate suppression, or
+out-of-order reassembly. Those remain explicit prerequisites for TLS.
+
 ### TLS implementation decision
 
 Evaluate BearSSL as the first freestanding TLS implementation. It is written
