@@ -45,12 +45,26 @@ def allowed(rel: str) -> bool:
 
 def newest_workspace(repo: Path) -> Path:
     prefix = repo.name + "-agent-work-"
-    candidates = [
-        p for p in repo.parent.iterdir()
-        if p.is_dir() and p.name.startswith(prefix)
-    ]
+    candidates = []
+    for path in repo.parent.iterdir():
+        if not path.is_dir() or not path.name.startswith(prefix):
+            continue
+        marker = path / ".project141-base-commit"
+        if not marker.is_file():
+            continue
+        try:
+            commit = marker.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            continue
+        if len(commit) == 40 and all(c in "0123456789abcdefABCDEF" for c in commit):
+            candidates.append(path)
     if not candidates:
-        raise RuntimeError(f"No AI worker workspace found beside {repo}: {prefix}*")
+        raise RuntimeError(
+            "No safely importable AI workspace was found. Older workspaces without "
+            "a .project141-base-commit marker are preserved but cannot be imported. "
+            "Run Update-Project141.bat, then Run-Project141-AI-Worker.bat to create "
+            "a fresh workspace before reverse synchronization."
+        )
     return max(candidates, key=lambda p: p.stat().st_ctime)
 
 
