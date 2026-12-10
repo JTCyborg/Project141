@@ -2042,7 +2042,7 @@ static void network_poll(void) {
                             ai_http_response[ai_http_response_length + i] =
                                 (char)tcp_payload[i];
                         ai_http_response_length += copy;
-                        serial_write("AI_GATEWAY_TCP_DATA_RX stage=");
+                        serial_write("OLLAMA_HTTP_DATA_RX stage=");
                         serial_hex(ai_tcp_stage);
                         serial_write(" seq=");
                         serial_hex(sequence);
@@ -2054,7 +2054,7 @@ static void network_poll(void) {
                         serial_hex(ai_http_response_length);
                         serial_write("\n");
                         if (copy != tcp_payload_length)
-                            serial_write("AI_GATEWAY_HTTP_RESPONSE_BUFFER_FULL\n");
+                            serial_write("OLLAMA_HTTP_RESPONSE_BUFFER_FULL\n");
                         ai_tcp_remote_sequence += tcp_payload_length;
                         if (ai_tcp_stage == 2 &&
                             network_text_contains(ai_http_response,
@@ -2166,18 +2166,23 @@ static void network_poll(void) {
                         }
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0) {
-                        serial_write("AI_GATEWAY_TCP_FIN_RX stage=");
+                        serial_write("OLLAMA_TCP_FIN_RX stage=");
                         serial_hex(ai_tcp_stage);
                         serial_write(" response_bytes=");
                         serial_hex(ai_http_response_length);
                         serial_write("\n");
                         ++ai_tcp_remote_sequence;
                         if (ai_tcp_stage == 0 && !ollama_models_loaded) {
-                            if (ollama_parse_model_list()) ollama_render_model_list();
-                            else {
+                            if (ollama_parse_model_list()) {
+                                ollama_render_model_list();
+                            } else {
                                 fb_progress(1, "OLLAMA MODEL CATALOG PARSE FAILED", rgb(240, 110, 110));
-                                serial_write("OLLAMA_MODEL_CATALOG_PARSE_FAILED\n");
+                                serial_write("OLLAMA_MODEL_CATALOG_PARSE_FAILED\\n");
                             }
+                            /* Never fall back to the old host-gateway session flow. */
+                            ai_tcp_stage = 5;
+                            ai_tcp_connected = 0;
+                            ai_tcp_syn_sent = 0;
                         }
                         if (ai_tcp_stage == 2 && !ai_plan_received) {
                             serial_write("AI_GATEWAY_HTTP_RESPONSE_FIN bytes=");
