@@ -2030,7 +2030,7 @@ static void network_poll(void) {
                                 "AI_GATEWAY_TCP_OUT_OF_ORDER_SEGMENT\n");
                             (void)network_tcp_send(
                                 gateway_mac, network_config.address,
-                                network_config.gateway, ai_tcp_local_port, 8787,
+                                ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                                 ai_tcp_local_sequence, ai_tcp_remote_sequence,
                                 NETWORK_TCP_ACK, 32768, 0, 0, 0x0147);
                         }
@@ -2399,7 +2399,7 @@ static void network_poll(void) {
                         (flags & NETWORK_TCP_FIN) != 0) {
                         (void)network_tcp_send(
                             gateway_mac, network_config.address,
-                            network_config.gateway, ai_tcp_local_port, 8787,
+                            ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                             ai_tcp_local_sequence, ai_tcp_remote_sequence,
                             NETWORK_TCP_ACK, 32768, 0, 0, 0x0146);
                     }
