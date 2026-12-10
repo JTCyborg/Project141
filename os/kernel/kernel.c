@@ -579,6 +579,13 @@ static uint8_t ai_session_request_started;
 static uint8_t ai_session_created;
 static uint8_t ai_plan_requested;
 static uint8_t ai_plan_received;
+static uint8_t ai_task_requested;
+static uint8_t ai_task_received;
+static uint32_t ai_selected_step_index;
+static char ai_task_objective[192];
+static char ai_task_context[1024];
+static char ai_task_risk[16];
+static char ai_task_execution_mode[32];
 static char ai_session_id[64];
 static char ai_session_token[96];
 static char ai_plan_summary[192];
@@ -1083,6 +1090,67 @@ static uint16_t network_ai_build_plan_request(uint8_t *out,
     return pos;
 }
 
+
+static uint16_t network_append_json_string(char *out, uint16_t pos,
+                                               uint16_t capacity,
+                                               const char *value) {
+    if (pos >= capacity) return 0;
+    out[pos++] = '"';
+    while (*value != 0) {
+        uint8_t ch = (uint8_t)*value++;
+        if (ch == '"' || ch == '\\') {
+            if ((uint32_t)pos + 2u >= capacity) return 0;
+            out[pos++] = '\\'; out[pos++] = (char)ch;
+        } else if (ch < 0x20u) {
+            if ((uint32_t)pos + 6u >= capacity) return 0;
+            static const char hex[] = "0123456789abcdef";
+            out[pos++] = '\\'; out[pos++] = 'u';
+            out[pos++] = '0'; out[pos++] = '0';
+            out[pos++] = hex[ch >> 4]; out[pos++] = hex[ch & 15u];
+        } else {
+            if ((uint32_t)pos + 2u >= capacity) return 0;
+            out[pos++] = (char)ch;
+        }
+    }
+    if (pos >= capacity) return 0;
+    out[pos++] = '"';
+    return pos;
+}
+
+static uint16_t network_ai_build_task_request(uint8_t *out,
+                                               uint16_t capacity) {
+    if (!ai_plan_received || ai_selected_step_index >= ai_plan_step_count ||
+        ai_session_id[0] == 0 || ai_session_token[0] == 0) return 0;
+    char body[768];
+    uint16_t n = 0;
+    n = network_append_text(body, n, "{\"session_id\":");
+    n = network_append_json_string(body, n, sizeof(body), ai_session_id);
+    if (n == 0) return 0;
+    n = network_append_text(body, n, ",\"session_token\":");
+    n = network_append_json_string(body, n, sizeof(body), ai_session_token);
+    if (n == 0) return 0;
+    n = network_append_text(body, n, ",\"step\":{\"id\":");
+    n = network_append_json_string(body, n, sizeof(body), ai_plan_steps[ai_selected_step_index].id);
+    if (n == 0) return 0;
+    n = network_append_text(body, n, ",\"kind\":");
+    n = network_append_json_string(body, n, sizeof(body), ai_plan_steps[ai_selected_step_index].kind);
+    if (n == 0) return 0;
+    n = network_append_text(body, n, ",\"description\":");
+    n = network_append_json_string(body, n, sizeof(body), ai_plan_steps[ai_selected_step_index].description);
+    if (n == 0) return 0;
+    n = network_append_text(body, n, "}}");
+    if (n == 0 || (uint32_t)n + 256u >= capacity) return 0;
+    uint16_t pos = 0;
+    pos = network_append_text((char *)out, pos,
+        "POST /v1/agent/task HTTP/1.1\r\nHost: 10.0.2.2:8787\r\n"
+        "Content-Type: application/json\r\nContent-Length: ");
+    pos = network_append_decimal((char *)out, pos, n);
+    pos = network_append_text((char *)out, pos, "\r\nConnection: close\r\n\r\n");
+    if ((uint32_t)pos + n > capacity) return 0;
+    for (uint16_t i = 0; i < n; ++i) out[pos++] = (uint8_t)body[i];
+    return pos;
+}
+
 static void network_ai_tcp_connect(void) {
     if (ai_tcp_syn_sent || !gateway_mac_ready || !network_config.configured)
         return;
@@ -1217,6 +1285,7 @@ static void network_poll(void) {
                         "Connection: close\r\n\r\n"
                         "{\"device_id\":\"project141-qemu\",\"inventory\":{\"architecture\":\"x86_64\",\"target_hardware\":{\"status\":\"not_probed\"}}}";
                     uint8_t plan_request[1200];
+                    uint8_t task_request[1200];
                     const uint8_t *request = ai_tcp_stage == 0 ?
                         health_request : session_request;
                     uint16_t request_length = ai_tcp_stage == 0 ?
@@ -1226,6 +1295,10 @@ static void network_poll(void) {
                         request_length = network_ai_build_plan_request(
                             plan_request, sizeof(plan_request));
                         request = plan_request;
+                    } else if (ai_tcp_stage == 3) {
+                        request_length = network_ai_build_task_request(
+                            task_request, sizeof(task_request));
+                        request = task_request;
                     }
                     int request_result = network_tcp_send(
                         gateway_mac, network_config.address,
@@ -1242,10 +1315,14 @@ static void network_poll(void) {
                             serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
                         else if (ai_tcp_stage == 1)
                             serial_write("AI_GATEWAY_HTTP_SESSION_REQUEST_TX\n");
-                        else {
+                        else if (ai_tcp_stage == 2) {
                             ai_plan_requested = 1;
                             fb_progress(3, "AI PLAN: REQUEST SENT - WAITING FOR MODEL", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_PLAN_REQUEST_TX\n");
+                        } else {
+                            ai_task_requested = 1;
+                            fb_progress(20, "AI TASK: REQUEST SENT", rgb(235, 190, 90));
+                            serial_write("AI_GATEWAY_HTTP_TASK_REQUEST_TX\n");
                         }
                     }
                 } else if ((flags & NETWORK_TCP_RST) != 0) {
@@ -1367,6 +1444,7 @@ static void network_poll(void) {
                             uint32_t selected_index = 0;
                             const struct agent_plan_step *selected_step = 0;
                             if (agent_plan_claim_next(&selected_index, &selected_step) == 1) {
+                                ai_selected_step_index = selected_index;
                                 serial_write("AI_AGENT_TASK_SELECTED index=");
                                 serial_hex(selected_index + 1u);
                                 serial_write(" id=");
@@ -1404,6 +1482,34 @@ static void network_poll(void) {
                             serial_write("\nAI_GATEWAY_HTTP_RESPONSE_END\n");
                         }
                     }
+                        if (ai_tcp_stage == 3 && !ai_task_received &&
+                            network_http_response_complete(ai_http_response, ai_http_response_length) &&
+                            network_text_contains(ai_http_response, ai_http_response_length, "\"execution_status\"") &&
+                            network_text_contains(ai_http_response, ai_http_response_length, "proposal_only") &&
+                            network_text_contains(ai_http_response, ai_http_response_length, "\"task\"") &&
+                            network_json_get_string(ai_http_response, ai_http_response_length, "objective", ai_task_objective, sizeof(ai_task_objective)) &&
+                            network_json_get_string(ai_http_response, ai_http_response_length, "context", ai_task_context, sizeof(ai_task_context)) &&
+                            network_json_get_string(ai_http_response, ai_http_response_length, "risk_level", ai_task_risk, sizeof(ai_task_risk)) &&
+                            network_json_get_string(ai_http_response, ai_http_response_length, "execution_mode", ai_task_execution_mode, sizeof(ai_task_execution_mode)) &&
+                            network_text_contains(ai_http_response, ai_http_response_length, "\"task_id\"")) {
+                            ai_task_received = 1;
+                            serial_write("AI_GATEWAY_TASK_RECEIVED id=");
+                            serial_write(ai_plan_steps[ai_selected_step_index].id);
+                            serial_write(" kind=");
+                            serial_write(ai_plan_steps[ai_selected_step_index].kind);
+                            serial_write("\nAI_TASK_OBJECTIVE ");
+                            serial_write(ai_task_objective);
+                            serial_write("\nAI_TASK_RISK ");
+                            serial_write(ai_task_risk);
+                            serial_write("\nAI_TASK_EXECUTION_MODE ");
+                            serial_write(ai_task_execution_mode);
+                            serial_write("\nAI_TASK_CONTEXT ");
+                            serial_write(ai_task_context);
+                            serial_write("\n");
+                            fb_progress(20, "NATIVE AGENT: TASK SPEC RECEIVED", rgb(95, 210, 160));
+                            fb_progress(21, ai_task_objective, rgb(95, 210, 160));
+                            fb_progress(22, "TASK MODE: PROPOSAL ONLY", rgb(235, 190, 90));
+                        }
                     if (tcp_payload_length != 0 ||
                         (flags & NETWORK_TCP_FIN) != 0) {
                         (void)network_tcp_send(
@@ -1436,6 +1542,24 @@ static void network_poll(void) {
                         for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
                             ai_http_response[i] = 0;
                         network_ai_tcp_connect();
+                    } else if ((flags & NETWORK_TCP_FIN) != 0 &&
+                               ai_tcp_stage == 2 && ai_plan_received &&
+                               !ai_task_requested) {
+                        ai_tcp_stage = 3;
+                        ai_tcp_connected = 0;
+                        ai_tcp_syn_sent = 0;
+                        ai_tcp_local_port = 49155;
+                        ai_tcp_remote_sequence = 0;
+                        ai_http_response_length = 0;
+                        for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+                            ai_http_response[i] = 0;
+                        network_ai_tcp_connect();
+                    } else if ((flags & NETWORK_TCP_FIN) != 0 &&
+                               ai_tcp_stage == 3 && !ai_task_received) {
+                        serial_write("AI_GATEWAY_TASK_RESPONSE_INCOMPLETE bytes=");
+                        serial_hex(ai_http_response_length);
+                        serial_write("\n");
+                        fb_progress(20, "AI TASK: RESPONSE INCOMPLETE", rgb(235, 110, 100));
                     }
                     }
                 }
