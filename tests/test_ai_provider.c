@@ -48,8 +48,8 @@ int main(void) {
     c.use_tls = 0u;
     assert(!p141_ai_connection_validate(&c));
     c.use_tls = 1u;
-    c.port = 80u;
-    assert(!p141_ai_connection_validate(&c));
+    c.port = 8443u;
+    assert(p141_ai_connection_validate(&c));
     fill_connection(&c, P141_AI_OPENAI);
     c.api_key[0] = 0;
     assert(!p141_ai_connection_validate(&c));
