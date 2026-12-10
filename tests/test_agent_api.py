@@ -382,37 +382,31 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertEqual(response["error"], "session_invalid_or_expired")
 
-    def test_audit_plan_adds_source_proposal_after_design(self):
-        plan = server.validate_plan({"summary": "Audit trail plan", "steps": [
+    def test_legacy_audit_plan_is_replaced_with_storage_plan(self):
+        plan = server.validate_plan({"summary": "Old audit plan", "steps": [
             {"id": "step_1", "kind": "inspect",
-             "description": "Inspect os/net/tcp.h, os/net/tcp.c, "
-                            "os/platform/virtio_net.h, and os/platform/pci.h",
+             "description": "Inspect os/net/tcp.h and os/net/tcp.c",
              "inputs": {}},
             {"id": "step_2", "kind": "design",
-             "description": "Design a bounded volatile append-only native agent audit trail",
-             "inputs": {}},
+             "description": "Design a volatile audit trail", "inputs": {}},
         ]})
-        self.assertEqual([step["kind"] for step in plan["steps"]],
-                         ["inspect", "design", "write_source_proposal"])
-        proposal = plan["steps"][2]
-        self.assertEqual(proposal["id"], "step-3")
-        self.assertIn("os/agent/", proposal["description"])
-        self.assertFalse(proposal["inputs"]["physical_disk_writes"])
+        self.assertEqual(len(plan["steps"]), 9)
+        self.assertIn("os/platform/disk_inventory.h", plan["steps"][0]["description"])
+        self.assertIn("os/storage/raw_journal.h", plan["steps"][1]["description"])
+        self.assertEqual(plan["steps"][2]["kind"], "design")
+        self.assertEqual(plan["steps"][-1]["kind"], "review")
 
-    def test_audit_plan_does_not_duplicate_existing_source_proposal(self):
-        plan = server.validate_plan({"summary": "Audit trail plan", "steps": [
+    def test_storage_scoped_plan_is_not_replaced(self):
+        plan = server.validate_plan({"summary": "Storage plan", "steps": [
             {"id": "step_1", "kind": "inspect",
-             "description": "Inspect os/net/tcp.h, os/net/tcp.c, "
-                            "os/platform/virtio_net.h, and os/platform/pci.h",
+             "description": "Inspect os/platform/disk_inventory.h and os/platform/disk_inventory.c",
              "inputs": {}},
-            {"id": "step_2", "kind": "design",
-             "description": "Design a resumable append-only native agent audit trail",
+            {"id": "step_2", "kind": "inspect",
+             "description": "Inspect os/storage/raw_journal.h and os/storage/raw_journal.c",
              "inputs": {}},
-            {"id": "step_3", "kind": "write_source_proposal",
-             "description": "Propose audit source", "inputs": {}},
         ]})
-        self.assertEqual(sum(step["kind"] == "write_source_proposal"
-                             for step in plan["steps"]), 1)
+        self.assertEqual(len(plan["steps"]), 2)
+        self.assertIn("disk_inventory.h", plan["steps"][0]["description"])
 
     def test_unsafe_step_kind_rejected(self):
         with self.assertRaises(server.ApiError):
