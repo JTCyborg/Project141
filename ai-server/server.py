@@ -276,7 +276,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+            print(f"project141-ai-server: RESPONSE_WRITE_FAILED path={self.path} "
+                  f"status={status} bytes={len(data)} detail={exc}", flush=True)
+            raise
 
     def read_json(self) -> dict[str, Any]:
         try:
@@ -370,8 +376,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(404, {"error": "not_found"})
         except ApiError as exc:
-            self.send_json(exc.status, {"error": exc.message})
-        except (BrokenPipeError, ConnectionResetError):
+            print(f"project141-ai-server: API_ERROR path={self.path} "
+                  f"status={exc.status} detail={exc.message}", flush=True)
+            try:
+                self.send_json(exc.status, {"error": exc.message})
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                print(f"project141-ai-server: CLIENT_DISCONNECTED path={self.path}",
+                      flush=True)
+        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+            print(f"project141-ai-server: CLIENT_DISCONNECTED path={self.path} "
+                  f"detail={exc}", flush=True)
             return
 
 
