@@ -585,6 +585,7 @@ static const uint8_t ollama_server_ip[4] = {192, 168, 1, 133};
 static const uint16_t ollama_server_port = 11434;
 static char ollama_models[8][96];
 static uint32_t ollama_model_count;
+static uint32_t ollama_selected_model;
 static uint8_t ollama_models_loaded;
 
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
@@ -754,7 +755,7 @@ static void fb_progress_init(void) {
     fb_progress(2, "AI SESSION: NOT CREATED", label);
     fb_progress(3, "AI PLAN: WAITING", label);
     fb_progress(4, "PLAN SUMMARY:", label);
-    fb_progress(5, "WAITING FOR MODEL PLAN", label);
+    fb_progress(5, "WAITING FOR OLLAMA MODEL CATALOG", label);
     fb_progress(6, "AGENT PLAN - STEP / STATUS / TYPE / ID", label);
     fb_progress(19, "CURRENT TASK DETAILS", label);
     fb_progress(20, "TASK: NOT SELECTED", label);
@@ -865,9 +866,10 @@ static void console_execute(void) {
         else if (command_line[p] != 0 || index == 0 || index > ollama_model_count)
             console_message("USE MODEL 1..8");
         else {
-            console_message(ollama_models[index - 1u]);
+            ollama_selected_model = index - 1u;
+            console_message(ollama_models[ollama_selected_model]);
             serial_write("OLLAMA_MODEL_SELECTED name=");
-            serial_write(ollama_models[index - 1u]);
+            serial_write(ollama_models[ollama_selected_model]);
             serial_write("\n");
         }
     } else if (command_equals(command_line, "CLEAR")) {
