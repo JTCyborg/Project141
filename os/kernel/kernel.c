@@ -582,6 +582,8 @@ static uint8_t ai_plan_received;
 static uint8_t ai_task_requested;
 static uint8_t ai_task_received;
 static uint32_t ai_selected_step_index;
+static char ai_task_id[32];
+static char ai_task_kind[32];
 static char ai_task_objective[192];
 static char ai_task_context[1024];
 static char ai_task_risk[16];
@@ -1091,6 +1093,13 @@ static uint16_t network_ai_build_plan_request(uint8_t *out,
 }
 
 
+static int network_text_equal(const char *a, const char *b) {
+    while (*a != 0 && *b != 0) {
+        if (*a++ != *b++) return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
 static uint16_t network_append_json_string(char *out, uint16_t pos,
                                                uint16_t capacity,
                                                const char *value) {
@@ -1487,13 +1496,21 @@ static void network_poll(void) {
                             network_text_contains(ai_http_response, ai_http_response_length, "\"execution_status\"") &&
                             network_text_contains(ai_http_response, ai_http_response_length, "proposal_only") &&
                             network_text_contains(ai_http_response, ai_http_response_length, "\"task\"") &&
+                            network_json_get_string(ai_http_response, ai_http_response_length, "task_id", ai_task_id, sizeof(ai_task_id)) &&
+                            network_text_equal(ai_task_id, ai_plan_steps[ai_selected_step_index].id) &&
+                            network_json_get_string(ai_http_response, ai_http_response_length, "kind", ai_task_kind, sizeof(ai_task_kind)) &&
+                            network_text_equal(ai_task_kind, ai_plan_steps[ai_selected_step_index].kind) &&
                             network_json_get_string(ai_http_response, ai_http_response_length, "objective", ai_task_objective, sizeof(ai_task_objective)) &&
                             network_json_get_string(ai_http_response, ai_http_response_length, "context", ai_task_context, sizeof(ai_task_context)) &&
                             network_json_get_string(ai_http_response, ai_http_response_length, "risk_level", ai_task_risk, sizeof(ai_task_risk)) &&
                             network_json_get_string(ai_http_response, ai_http_response_length, "execution_mode", ai_task_execution_mode, sizeof(ai_task_execution_mode)) &&
-                            network_text_contains(ai_http_response, ai_http_response_length, "\"task_id\"")) {
+                            network_text_equal(ai_task_execution_mode, "proposal_only")) {
                             ai_task_received = 1;
                             serial_write("AI_GATEWAY_TASK_RECEIVED id=");
+                            serial_write(ai_task_id);
+                            serial_write(" verified_kind=");
+                            serial_write(ai_task_kind);
+                            serial_write(" ");
                             serial_write(ai_plan_steps[ai_selected_step_index].id);
                             serial_write(" kind=");
                             serial_write(ai_plan_steps[ai_selected_step_index].kind);
