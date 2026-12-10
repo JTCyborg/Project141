@@ -2414,9 +2414,10 @@ static void ollama_start_selected_model(void) {
     ai_tcp_stage = 6;
     ai_tcp_connected = 0;
     ai_tcp_syn_sent = 0;
-    ai_tcp_local_port = 49160u;
+    /* Fresh 4-tuple: catalogue connection used port 49160. */
+    ai_tcp_local_port = 49161u;
     ai_tcp_remote_sequence = 0;
-    ai_tcp_local_sequence = 0x14106010u;
+    ai_tcp_local_sequence = 0x14106110u;
     ai_http_response_length = 0;
     for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
         ai_http_response[i] = 0;
