@@ -62,22 +62,29 @@ int disk_inventory_analyze(const uint8_t sector0[DISK_INVENTORY_SECTOR_SIZE],
 
         uint32_t header_size = result->gpt_header_size;
         uint64_t last_lba = capacity_sectors - 1u;
+        uint64_t entry_bytes =
+            (uint64_t)result->gpt_entry_count * result->gpt_entry_size;
+        uint64_t entry_sectors =
+            (entry_bytes + DISK_INVENTORY_SECTOR_SIZE - 1u) /
+            DISK_INVENTORY_SECTOR_SIZE;
         uint32_t entries_valid =
             result->gpt_entry_count != 0u &&
             result->gpt_entry_size >= 128u &&
-            (result->gpt_entry_size % 8u) == 0u;
+            (result->gpt_entry_size % 8u) == 0u &&
+            entry_sectors != 0u;
         result->gpt_header_structural = (uint8_t)(
             header_size >= 92u &&
             header_size <= DISK_INVENTORY_SECTOR_SIZE &&
             result->gpt_current_lba == 1u &&
-            result->gpt_backup_lba <= last_lba &&
-            result->gpt_backup_lba != 1u &&
+            result->gpt_backup_lba == last_lba &&
             result->gpt_first_usable_lba >= 2u &&
             result->gpt_first_usable_lba <= result->gpt_last_usable_lba &&
-            result->gpt_last_usable_lba < capacity_sectors &&
+            result->gpt_last_usable_lba < result->gpt_backup_lba &&
             result->gpt_entries_lba >= 2u &&
-            result->gpt_entries_lba <= last_lba &&
-            entries_valid);
+            result->gpt_entries_lba < result->gpt_backup_lba &&
+            entries_valid &&
+            entry_sectors <= result->gpt_backup_lba -
+                             result->gpt_entries_lba);
     }
 
     if (result->gpt_signature_present && result->gpt_header_structural) {
