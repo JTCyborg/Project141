@@ -1573,10 +1573,21 @@ static void network_poll(void) {
                         network_ai_tcp_connect();
                     } else if ((flags & NETWORK_TCP_FIN) != 0 &&
                                ai_tcp_stage == 3 && !ai_task_received) {
-                        serial_write("AI_GATEWAY_TASK_RESPONSE_INCOMPLETE bytes=");
+                        int response_complete = network_http_response_complete(
+                            ai_http_response, ai_http_response_length);
+                        serial_write("AI_GATEWAY_TASK_RESPONSE_FIN bytes=");
                         serial_hex(ai_http_response_length);
-                        serial_write("\n");
-                        fb_progress(20, "AI TASK: RESPONSE INCOMPLETE", rgb(235, 110, 100));
+                        serial_write(" complete=");
+                        serial_hex((uint64_t)(uint32_t)response_complete);
+                        serial_write("\nAI_GATEWAY_TASK_HTTP_RESPONSE_BEGIN\n");
+                        for (uint32_t dump_i = 0;
+                             dump_i < ai_http_response_length; ++dump_i) {
+                            uint8_t ch = (uint8_t)ai_http_response[dump_i];
+                            serial_putc((ch >= 32u && ch <= 126u) ?
+                                        (char)ch : '.');
+                        }
+                        serial_write("\nAI_GATEWAY_TASK_HTTP_RESPONSE_END\n");
+                        fb_progress(20, "AI TASK: RESPONSE NOT ACCEPTED", rgb(235, 110, 100));
                     }
                     }
                 }
