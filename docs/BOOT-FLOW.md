@@ -52,8 +52,8 @@ a fresh build and live QEMU run are still required to verify it.
 | Kernel BIOS/UEFI boot | N/A | Verified | Not yet |
 | VirtIO network + DHCP | N/A | Verified | Not yet |
 | Direct Ollama model catalog | N/A | Verified | Not yet |
-| Ollama chat inference | Parser/request tests pending | Not yet | Not yet |
-| Native agent response loop | Required | Not yet | Not yet |
+| Ollama chat inference + plan parsing | Pending | Source added; test pending | Not yet |
+| Native agent task execution | Required | Not yet | Not yet |
 | Workspace patch validation | Required | Not yet | Not yet |
 | Native build/test executor | Required | Not yet | Not yet |
 | Recovery after network loss | Required | Not yet | Not yet |
