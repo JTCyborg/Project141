@@ -2196,6 +2196,9 @@ static int ai_parse_ipv4(const char *text, uint8_t out[4]) {
 
 static void ai_connection_value_redraw(void) {
     if (!framebuffer_active) return;
+    if (fb.height > 300u * fb.scale)
+        fb_fill(0, 300u * fb.scale, fb.width,
+                fb.height - 300u * fb.scale, fb.background);
     fb_progress(1, "EDIT AI CONNECTION PROFILE - RUNTIME ONLY",
                 rgb(235, 190, 90));
     fb_progress(2, "TYPE VALUE; ENTER APPLY; ESC CANCEL",
@@ -2274,6 +2277,9 @@ static void ai_provider_menu_redraw(void) {
     };
     ai_connections_init();
     if (!framebuffer_active) return;
+    if (fb.height > 300u * fb.scale)
+        fb_fill(0, 300u * fb.scale, fb.width,
+                fb.height - 300u * fb.scale, fb.background);
     fb_progress(1, "AI CONNECTIONS - EDITABLE PROVIDER PROFILES",
                 rgb(235, 190, 90));
     fb_progress(2, "UP/DOWN SELECT  E EDIT  ENTER CONNECT  ESC BACK",
