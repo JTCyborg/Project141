@@ -146,18 +146,27 @@ static void copy_ata_string(char *dst,const volatile uint16_t *src,
     while(pos>0 && dst[pos-1]==' ')--pos;
     dst[pos]=0;
 }
-static int wait_clear(volatile uint32_t *reg,uint32_t mask) {
+static int wait_port_cmd_clear(volatile struct ahci_hba_port *p,
+                                uint32_t mask) {
     for(uint32_t i=0;i<AHCI_PXCMD_TIMEOUT;i++) {
-        if((*reg&mask)==0)return 1;
+        if((p->cmd&mask)==0)return 1;
+        __asm__ volatile("pause");
+    }
+    return 0;
+}
+static int wait_port_tfd_clear(volatile struct ahci_hba_port *p,
+                               uint32_t mask) {
+    for(uint32_t i=0;i<AHCI_PXCMD_TIMEOUT;i++) {
+        if((p->tfd&mask)==0)return 1;
         __asm__ volatile("pause");
     }
     return 0;
 }
 static int port_stop(volatile struct ahci_hba_port *p) {
     p->cmd &= ~AHCI_PCMD_ST;
-    if(!wait_clear(&p->cmd,AHCI_PCMD_CR))return 0;
+    if(!wait_port_cmd_clear(p,AHCI_PCMD_CR))return 0;
     p->cmd &= ~AHCI_PCMD_FRE;
-    if(!wait_clear(&p->cmd,AHCI_PCMD_FR))return 0;
+    if(!wait_port_cmd_clear(p,AHCI_PCMD_FR))return 0;
     return 1;
 }
 static int identify_port(uint32_t number,volatile struct ahci_hba_port *p) {
@@ -197,7 +206,7 @@ static int identify_port(uint32_t number,volatile struct ahci_hba_port *p) {
     table->prdt[0].data_base_upper=(uint32_t)(id>>32);
     table->prdt[0].byte_count_and_interrupt=AHCI_SECTOR_SIZE-1u;
     if((p->tfd&(AHCI_PTFD_BSY|AHCI_PTFD_DRQ))!=0) {
-      if(!wait_clear(&p->tfd,AHCI_PTFD_BSY|AHCI_PTFD_DRQ))return -3;
+      if(!wait_port_tfd_clear(p,AHCI_PTFD_BSY|AHCI_PTFD_DRQ))return -3;
     }
     p->ci=1u;
     for(uint32_t spin=0;spin<AHCI_PXCMD_TIMEOUT;spin++) {
