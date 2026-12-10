@@ -75,7 +75,7 @@ int agent_executor_run_local(const struct agent_executor_job *job,
     uint32_t pos = 0;
     if (!job || !job->step || job->action != AGENT_EXECUTOR_NEEDS_INFERENCE ||
         !text_equal(job->step->kind, "inspect")) return 0;
-    pos = copy_text(report, sizeof(report), "PROJECT141 NATIVE INSPECTION REPORT\n\nTask: ");
+    pos = append_text(report, 0, sizeof(report), "PROJECT141 NATIVE INSPECTION REPORT\n\nTask: ");
     if (!pos) return 0;
     uint32_t i = 0;
     while (job->step->id[i] && pos + 1u < sizeof(report)) report[pos++] = job->step->id[i++];
@@ -83,28 +83,28 @@ int agent_executor_run_local(const struct agent_executor_job *job,
     if (!pos) return 0;
     i = 0;
     while (job->step->description[i] && pos + 1u < sizeof(report)) report[pos++] = job->step->description[i++];
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n\nObserved native state:\n- Plan entries: ");
+    pos = append_text(report, pos, sizeof(report), "\n\nObserved native state:\n- Plan entries: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_plan_count());
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Ready: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Ready: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_plan_count_state(AGENT_STEP_READY));
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Claimed: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Claimed: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_plan_count_state(AGENT_STEP_CLAIMED));
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Succeeded: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Succeeded: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_plan_count_state(AGENT_STEP_SUCCEEDED));
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Blocked: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Blocked: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_plan_count_state(AGENT_STEP_BLOCKED));
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Workspace files: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Workspace files: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_workspace_count());
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Workspace bytes: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Workspace bytes: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), agent_workspace_total_size());
-    pos = copy_text(report + pos, sizeof(report) - pos, "\n- Audit records: ");
+    pos = append_text(report, pos, sizeof(report), "\n- Audit records: ");
     if (!pos) return 0;
     pos = append_number(report, pos, sizeof(report), audit_count());
     pos = copy_text(report + pos, sizeof(report) - pos,
