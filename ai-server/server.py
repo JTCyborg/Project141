@@ -4,6 +4,7 @@ from __future__ import annotations
 import json, os, re, secrets, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
+from contextvars import ContextVar
 from typing import Any
 
 HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
@@ -50,6 +51,7 @@ def load_provider_config() -> dict[str, Any]:
 _PROVIDER_CONFIG = load_provider_config()
 _PROVIDER_PROFILES = _PROVIDER_CONFIG["profiles"]
 _DEFAULT_PROVIDER_ID = _PROVIDER_CONFIG["default_profile"]
+ACTIVE_PROVIDER_ID: ContextVar[str | None] = ContextVar("project141_provider_id", default=None)
 _PROVIDER = _PROVIDER_PROFILES[_DEFAULT_PROVIDER_ID]
 MODEL_API_TYPE = str(_PROVIDER.get("api_type", "openai-compatible"))
 _PROVIDER_BASE_URL = str(_PROVIDER.get(
@@ -80,7 +82,8 @@ def call_model_provider(payload: dict[str, Any], timeout: int,
                         max_response_bytes: int) -> dict[str, Any]:
     """Call the selected named provider and normalize its response."""
     request_data = dict(payload)
-    provider_id = request_data.pop("provider_id", _DEFAULT_PROVIDER_ID)
+    provider_id = ACTIVE_PROVIDER_ID.get() or request_data.pop(
+        "provider_id", _DEFAULT_PROVIDER_ID)
     if not isinstance(provider_id, str) or provider_id not in _PROVIDER_PROFILES:
         raise ApiError(400, "unknown_provider_profile:" + str(provider_id)[:32])
     profile = _PROVIDER_PROFILES[provider_id]
@@ -1290,6 +1293,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         try:
             body = self.read_json()
+            provider_id = body.get("provider_id", _DEFAULT_PROVIDER_ID)
+            if not isinstance(provider_id, str) or provider_id not in _PROVIDER_PROFILES:
+                raise ApiError(400, "unknown_provider_profile")
+            ACTIVE_PROVIDER_ID.set(provider_id)
             if self.path == "/v1/sessions":
                 device = body.get("device_id")
                 inventory = body.get("inventory", {})
