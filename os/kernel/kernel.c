@@ -1253,6 +1253,7 @@ static void network_ai_tcp_connect(void) {
 
 /* Complete a received proposal/inspection and request the next supported step. */
 static void network_ai_advance_plan(void) {
+    ai_tcp_stage = 5; /* Terminal until the next supported step is connected. */
     if (!agent_plan_complete(ai_selected_step_index, 1)) {
         serial_write("AI_AGENT_STEP_COMPLETION_FAILED\n");
         return;
@@ -1774,9 +1775,15 @@ static void network_poll(void) {
                                 serial_hex(ai_iteration_file_count);
                                 serial_write("\nAI_ITERATION_SUMMARY ");
                                 serial_write(ai_iteration_summary);
-                                serial_write("\nAI_ITERATION_APPLIED_TO_RAM_ONLY\n");
-                                fb_progress(23, "AI ITERATION: CHANGES IN RAM ONLY",
-                                            rgb(95, 210, 160));
+                                if (ai_iteration_file_count != 0) {
+                                    serial_write("\nAI_ITERATION_APPLIED_TO_RAM_ONLY\n");
+                                    fb_progress(23, "AI ITERATION: CHANGES IN RAM ONLY",
+                                                rgb(95, 210, 160));
+                                } else {
+                                    serial_write("\nAI_ITERATION_NO_SOURCE_CHANGES\n");
+                                    fb_progress(23, "AI ITERATION: NO SOURCE CHANGES",
+                                                rgb(95, 210, 160));
+                                }
                                 fb_progress(24, ai_iteration_summary,
                                             rgb(95, 210, 160));
                             } else {
