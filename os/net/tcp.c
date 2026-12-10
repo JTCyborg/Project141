@@ -114,8 +114,11 @@ int network_tcp_process(const uint8_t source_ip[4],
         source_port == 0 || destination_port == 0 || sequence == 0 ||
         acknowledgement == 0 || flags == 0 || payload == 0 ||
         payload_length == 0 || segment_length < 20) return 0;
+    /* RFC 9293: data offset is at least five 32-bit words. Bits 1-3
+       of the reserved field must be zero; NS (bit 0) remains permitted. */
+    if ((segment[12] & 0x0eu) != 0u) return 0;
     uint16_t header_length = (uint16_t)((segment[12] >> 4) * 4u);
-    if (header_length < 20 || header_length > segment_length) return 0;
+    if (header_length < 20u || header_length > segment_length) return 0;
     if (tcp_checksum(source_ip, destination_ip, segment, segment_length) != 0)
         return 0;
     *source_port = read_be16(&segment[0]);
