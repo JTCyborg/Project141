@@ -19,6 +19,7 @@
 #include "tcp.h"
 #include "agent.h"
 #include "workspace.h"
+#include "executor.h"
 #include "audit.h"
 
 #define SERIAL_PORT 0x3f8
@@ -1950,6 +1951,50 @@ static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
     return (uint16_t)(h + body_length);
 }
 
+static void ollama_run_native_dispatcher(void) {
+    for (uint32_t attempt = 0; attempt < AGENT_PLAN_MAX_STEPS; ++attempt) {
+        struct agent_executor_job job;
+        enum agent_executor_action action = agent_executor_next(&job);
+        if (action == AGENT_EXECUTOR_IDLE) {
+            serial_write("AI_NATIVE_DISPATCHER_IDLE\\n");
+            return;
+        }
+        if (action == AGENT_EXECUTOR_ERROR) {
+            serial_write("AI_NATIVE_DISPATCHER_ERROR\\n");
+            return;
+        }
+        if (action == AGENT_EXECUTOR_BLOCKED) {
+            serial_write("AI_NATIVE_TASK_BLOCKED kind=");
+            if (job.step) serial_write(job.step->kind);
+            serial_write(" reason=native-runner-not-implemented\\n");
+            continue;
+        }
+        if (job.step && network_text_equal(job.step->kind, "inspect")) {
+            char result_path[64];
+            if (agent_executor_run_local(&job, result_path, sizeof(result_path))) {
+                serial_write("AI_NATIVE_INSPECT_COMPLETED path=");
+                serial_write(result_path);
+                serial_write(" workspace_files=");
+                serial_u32(agent_workspace_count());
+                serial_write(" workspace_bytes=");
+                serial_u32(agent_workspace_total_size());
+                serial_write("\\n");
+                serial_agent_progress("NATIVE_INSPECTION_DONE");
+                continue;
+            }
+            (void)agent_plan_complete(job.index, 0);
+            serial_write("AI_NATIVE_INSPECT_FAILED\\n");
+            return;
+        }
+        (void)agent_plan_release(job.index);
+        serial_write("AI_NATIVE_TASK_REQUIRES_MODEL_EXECUTION kind=");
+        if (job.step) serial_write(job.step->kind);
+        serial_write(" state=READY\\n");
+        serial_agent_progress("WAITING_FOR_TASK_INFERENCE");
+        return;
+    }
+}
+
 static int ollama_accept_chat_plan(void) {
     uint32_t entity_length = 0;
     if (!network_http_extract_body(ai_http_response, ai_http_response_length,
@@ -2000,7 +2045,7 @@ static int ollama_accept_chat_plan(void) {
         fb_plan_step_render(i, "PENDING", ai_plan_steps[i].id,
                             ai_plan_steps[i].kind);
     }
-    serial_write("AI_AGENT_WAITING_FOR_NATIVE_EXECUTOR\n");
+    ollama_run_native_dispatcher();
     return 1;
 }
 
