@@ -493,12 +493,110 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
     return {"summary": summary[:4000], "files": [], "jobs": []}
 
 
+
+
+SOURCE_PROPOSAL_PROMPT = """You are implementing one narrowly scoped native C source proposal for Project141.
+The selected task is write_source_proposal for a RAM-only append-only audit trail.
+Return concrete complete source files, not an inventory, plan, explanation, or statement that files were unavailable.
+
+Return exactly one JSON object:
+{"summary":"...","files":[{"path":"os/agent/audit.h","content":"complete C header"},{"path":"os/agent/audit.c","content":"complete C source"}],"jobs":[]}
+
+Implementation contract:
+- Create exactly os/agent/audit.h and os/agent/audit.c. Do not modify supplied files.
+- Freestanding C11, include only <stdint.h>; no libc, heap, filesystem, network, shell, or hardware-specific instructions.
+- Implement a fixed-capacity static RAM log with 24 records. Append-only means never overwrite old records; when full, reject new records and preserve existing entries.
+- Each record captures sequence number, caller-supplied monotonic timestamp, event type, task ID, subject, status, exit code, bounded content bytes, content length, and content hash.
+- Support task identity, verified source findings, accepted/rejected RAM-only proposals, and bounded build/test outcomes through a typed append API.
+- Validate pointers, event type, string lengths, content length, and status before appending. Reject invalid input without changing the log.
+- Provide reset, append, count, and indexed read APIs. Reset clears volatile RAM only. All records are lost on reboot or power-off.
+- Use deterministic bounded hashing implemented in audit.c. No unbounded loops or dynamic allocation.
+- Keep each file below 8192 UTF-8 bytes. Ensure declarations and definitions match and code is internally consistent.
+- Existing agent/workspace headers below are context only. Do not invent dependencies or modify them.
+- No physical disk writes or persistent-storage claims.
+
+If unable to complete safely, return a non-empty summary and files=[]. Never claim a source proposal was produced unless both required files are present."""
+
+
+def model_source_proposal(goal: str, inventory: dict[str, Any],
+                          manifest: list[dict[str, str]],
+                          headers: dict[str, str]) -> dict[str, Any]:
+    """Use a compact, task-specific prompt for the native audit source proposal."""
+    relevant = [
+        entry for entry in manifest
+        if entry["path"] in ("os/agent/agent.h", "os/agent/workspace.h")
+    ]
+    context = "\n\n".join(
+        "===== " + entry["path"] + " =====\n" + entry["content"]
+        for entry in relevant
+    ) or "(No agent headers were present in this RAM workspace.)"
+    messages = [
+        {"role": "system", "content": SOURCE_PROPOSAL_PROMPT},
+        {"role": "user", "content":
+            "SELECTED TASK:\n" + goal.strip() +
+            "\n\nHARDWARE INVENTORY:\n" + json.dumps(inventory, ensure_ascii=False) +
+            "\n\nRELEVANT EXISTING HEADERS:\n" + context},
+    ]
+    last_error = "unknown"
+    for attempt in range(2):
+        payload = {
+            "model": MODEL_NAME, "temperature": 0.0, "max_tokens": 8192,
+            "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
+            "messages": messages, "response_format": {"type": "json_object"},
+        }
+        request = urllib.request.Request(
+            MODEL_ENDPOINT, data=json.dumps(payload).encode("utf-8"),
+            headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                raw = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
+            choices = raw.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ApiError(502, "source_proposal_missing_choices")
+            choice = choices[0]
+            message = choice.get("message")
+            if not isinstance(message, dict):
+                raise ApiError(502, "source_proposal_missing_message")
+            value = decode_model_object(message.get("content"), choice.get("finish_reason"))
+            result = validate_iteration(value)
+            paths = {item["path"] for item in result["files"]}
+            required = {"os/agent/audit.h", "os/agent/audit.c"}
+            if paths != required or result["jobs"]:
+                raise ApiError(502, "source_proposal_missing_required_files_or_has_jobs")
+            print("project141-ai-server: SOURCE_PROPOSAL_READY files=2 bytes=" +
+                  str(sum(len(x["content"].encode("utf-8")) for x in result["files"])),
+                  flush=True)
+            return result
+        except ApiError as exc:
+            last_error = exc.message
+            if attempt == 0:
+                messages.append({"role": "user", "content":
+                    "Your previous response did not satisfy the required source proposal: " +
+                    last_error + ". Return both complete files os/agent/audit.h and " +
+                    "os/agent/audit.c now, with jobs=[]. Do not return an inventory or plan."})
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            last_error = "source_proposal_invalid_response: " + str(exc)
+            if attempt == 0:
+                messages.append({"role": "user", "content":
+                    "The previous response was invalid (" + last_error +
+                    "). Return the exact required JSON object with both complete audit source files."})
+                continue
+            raise ApiError(502, last_error) from exc
+    raise ApiError(502, "source_proposal_failed:" + last_error)
+
+
 def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]],
                     task_kind: str) -> dict[str, Any]:
     """Ask the model for a bounded change set; repair one schema-invalid response."""
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    if task_kind == "write_source_proposal" and "audit" in goal.casefold():
+        return model_source_proposal(goal, inventory, manifest, headers)
     # Ground design/review work in individually inspected source files.
     # This avoids asking a small local model to reason over the whole manifest at once.
     evidence_report = None
