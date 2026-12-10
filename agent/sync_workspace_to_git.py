@@ -203,15 +203,26 @@ def main() -> int:
         copied.append(rel)
 
     git(repo, "add", "--", *copied)
+    staged_raw = git(repo, "diff", "--cached", "--name-only", "-z").stdout
+    staged_paths = [p.decode("utf-8") for p in staged_raw.split(b"\\0") if p]
+    if not staged_paths:
+        print("\\nGit found no effective changes after applying its normalization and ignore rules.")
+        print("No commit was created and nothing was pushed.")
+        print("The repository and AI workspace were preserved.")
+        return 0
+
+    print("\\nFiles actually staged by Git:")
+    for rel in staged_paths:
+        print("  " + rel)
     message = "Import Project141 AI worker changes"
     git(repo, "commit", "-m", message)
     git(repo, "push", "origin", BRANCH)
 
-    print("\nSuccessfully pushed AI worker changes to GitHub.")
+    print("\\nSuccessfully pushed AI worker changes to GitHub.")
     print("Commit:")
     print(git(repo, "log", "-1", "--oneline").stdout.decode().strip())
     print("Files:")
-    for rel in copied:
+    for rel in staged_paths:
         print("  " + rel)
     print("The worker workspace was preserved.")
     return 0
