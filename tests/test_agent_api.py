@@ -98,6 +98,69 @@ class AgentApiTests(unittest.TestCase):
             fake.server_close()
             thread.join(timeout=2)
 
+    def test_anthropic_provider_adapter_normalizes_messages(self):
+        from unittest.mock import MagicMock
+        payload = {"model": "claude-test", "temperature": 0.0, "max_tokens": 512,
+                   "messages": [{"role": "system", "content": "system rules"},
+                               {"role": "user", "content": "return JSON"}]}
+        captured = {}
+        def fake_urlopen(request, timeout=0):
+            captured["url"] = request.full_url
+            captured["headers"] = dict(request.header_items())
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "content": [{"type": "text", "text": '{"summary":"ok","steps":[]}'}],
+                "stop_reason": "end_turn",
+            }).encode()
+            return response
+        with patch.object(server, "MODEL_API_TYPE", "anthropic"), \\
+             patch.object(server, "MODEL_ENDPOINT", "https://api.anthropic.test/v1/messages"), \\
+             patch.object(server, "MODEL_API_KEY", "test-secret"), \\
+             patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            result = server.call_model_provider(payload, timeout=3, max_response_bytes=4096)
+        self.assertEqual(captured["url"], "https://api.anthropic.test/v1/messages")
+        self.assertEqual(captured["payload"]["system"], "system rules")
+        self.assertEqual(captured["payload"]["messages"][0]["role"], "user")
+        self.assertEqual(captured["headers"]["X-api-key"], "test-secret")
+        self.assertEqual(result["choices"][0]["message"]["content"],
+                         '{"summary":"ok","steps":[]}')
+        self.assertEqual(result["choices"][0]["finish_reason"], "end_turn")
+
+    def test_gemini_provider_adapter_normalizes_messages(self):
+        from unittest.mock import MagicMock
+        payload = {"model": "gemini-test", "temperature": 0.1, "max_tokens": 700,
+                   "messages": [{"role": "system", "content": "system rules"},
+                               {"role": "user", "content": "return JSON"}]}
+        captured = {}
+        def fake_urlopen(request, timeout=0):
+            captured["url"] = request.full_url
+            captured["headers"] = dict(request.header_items())
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "candidates": [{"content": {"parts": [
+                    {"text": '{"summary":"ok","steps":[]}'}]},
+                    "finishReason": "STOP"}]
+            }).encode()
+            return response
+        with patch.object(server, "MODEL_API_TYPE", "gemini"), \\
+             patch.object(server, "MODEL_ENDPOINT",
+                          "https://generativelanguage.test/v1beta/models/{model}:generateContent"), \\
+             patch.object(server, "MODEL_NAME", "gemini-test"), \\
+             patch.object(server, "MODEL_API_KEY", "test-secret"), \\
+             patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            result = server.call_model_provider(payload, timeout=3, max_response_bytes=4096)
+        self.assertEqual(captured["url"],
+                         "https://generativelanguage.test/v1beta/models/gemini-test:generateContent")
+        self.assertEqual(captured["payload"]["systemInstruction"]["parts"][0]["text"],
+                         "system rules")
+        self.assertEqual(captured["payload"]["contents"][0]["role"], "user")
+        self.assertEqual(captured["headers"]["X-goog-api-key"], "test-secret")
+        self.assertEqual(result["choices"][0]["message"]["content"],
+                         '{"summary":"ok","steps":[]}')
+        self.assertEqual(result["choices"][0]["finish_reason"], "STOP")
+
     def test_source_inspection_uses_file_specific_guidance_and_verifies_quotes(self):
         import urllib.request
         from unittest.mock import MagicMock
