@@ -2498,7 +2498,43 @@ void _start(void) {
     serial_hex(pci_info->network_controller_count);
     serial_write(" virtio_net=");
     serial_hex(pci_info->virtio_network_count);
+    serial_write(" storage_controllers=");
+    serial_hex(pci_info->storage_controller_count);
+    serial_write(" virtio_block=");
+    serial_hex(pci_info->virtio_block_count);
+    serial_write(" ahci=");
+    serial_hex(pci_info->ahci_controller_count);
     serial_write("\n");
+    if (pci_info->has_virtio_block) {
+        const struct pci_device_info *block = &pci_info->first_virtio_block;
+        serial_write("VIRTIO_BLOCK_FOUND BDF=");
+        serial_hex(((uint64_t)block->bus << 8) |
+                   ((uint64_t)block->device << 3) | block->function);
+        serial_write(" vendor=");
+        serial_hex(block->vendor_id);
+        serial_write(" device=");
+        serial_hex(block->device_id);
+        serial_write(" class=");
+        serial_hex(((uint64_t)block->class_code << 16) |
+                   ((uint64_t)block->subclass << 8) |
+                   block->programming_interface);
+        serial_write("\n");
+    } else {
+        serial_write("VIRTIO_BLOCK_NOT_FOUND\n");
+    }
+    if (pci_info->has_ahci_controller) {
+        const struct pci_device_info *ahci = &pci_info->first_ahci_controller;
+        serial_write("AHCI_CONTROLLER_FOUND BDF=");
+        serial_hex(((uint64_t)ahci->bus << 8) |
+                   ((uint64_t)ahci->device << 3) | ahci->function);
+        serial_write(" vendor=");
+        serial_hex(ahci->vendor_id);
+        serial_write(" device=");
+        serial_hex(ahci->device_id);
+        serial_write("\n");
+    } else {
+        serial_write("AHCI_CONTROLLER_NOT_FOUND\n");
+    }
     if (pci_info->has_virtio_network) {
         const struct pci_device_info *net = &pci_info->first_virtio_network;
         serial_write("VIRTIO_NET_FOUND BDF=");
