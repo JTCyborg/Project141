@@ -171,6 +171,28 @@ uint64_t vmm_map_physical(uint64_t physical_address) {
     return virtual_page + page_offset;
 }
 
+/*
+ * Map device MMIO into a separate writable window. Firmware table mappings
+ * remain read-only through vmm_map_physical().
+ */
+uint64_t vmm_map_mmio(uint64_t physical_address) {
+    if (!vmm_ready || physical_address >= PMM_MAX_PHYS) return 0;
+
+    uint64_t page_physical = physical_address & ~PAGE_OFFSET_MASK;
+    uint64_t page_offset = physical_address & PAGE_OFFSET_MASK;
+    uint64_t virtual_page = vmm_base + 0x20000000ULL + page_physical;
+    uint64_t existing_physical = 0;
+
+    if (vmm_translate(virtual_page, &existing_physical)) {
+        if (existing_physical != page_physical) return 0;
+    } else if (!vmm_map_page(virtual_page, page_physical,
+                             VMM_PAGE_WRITABLE)) {
+        return 0;
+    }
+
+    return virtual_page + page_offset;
+}
+
 int vmm_translate(uint64_t virtual_address, uint64_t *physical_address) {
     if (!vmm_ready || physical_address == 0 ||
         !is_canonical(virtual_address) ||
