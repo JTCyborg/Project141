@@ -54,6 +54,25 @@ class TaskValidationTests(unittest.TestCase):
         with self.assertRaises(gateway.ApiError):
             gateway.validate_task(value, "step-1", "inspect")
 
+    def test_audit_source_task_is_deterministic_and_self_contained(self):
+        step = {
+            "id": "step-3",
+            "kind": "write_source_proposal",
+            "description": (
+                "Implement RAM-only audit trail with 24 records, append-only "
+                "semantics, complete audit.h and audit.c files."
+            ),
+            "inputs": {"proposal_only": True, "physical_disk_writes": False},
+        }
+        task = gateway.model_task(step, {"architecture": "x86_64"})
+        self.assertEqual(task["task_id"], "step-3")
+        self.assertEqual(task["kind"], "write_source_proposal")
+        self.assertIn("24-record", task["context"])
+        self.assertIn("complete files", task["context"])
+        self.assertIn("lost on reboot", task["context"])
+        self.assertEqual(task["execution_mode"], "proposal_only")
+        self.assertEqual(task["required_inputs"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
