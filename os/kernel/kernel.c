@@ -95,6 +95,8 @@ static void ai_connections_init(void);
 static uint8_t ai_connection_field_count(void);
 static const char *ai_connection_field_name(uint8_t field);
 static void ai_connection_value_redraw(void);
+static void ai_ui_header(const char *title, const char *subtitle);
+static void ai_ui_panel(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t accent);
 static void ai_connection_value_begin(void);
 static void ai_connection_screen_clear(void);
 static int ai_connection_value_apply(void);
