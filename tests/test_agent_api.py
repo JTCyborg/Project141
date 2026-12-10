@@ -182,10 +182,10 @@ class AgentApiTests(unittest.TestCase):
             return response
         token = server.ACTIVE_PROVIDER_ID.set("ANTHROPIC")
         try:
-            with patch.object(server, "_PROVIDER_PROFILES", profiles), \\
-                 patch.object(server, "_DEFAULT_PROVIDER_ID", "DEFAULT"), \\
-                 patch.object(server, "MODEL_API_TYPE", "openai-compatible"), \\
-                 patch.object(server, "MODEL_ENDPOINT", "http://default.invalid/v1/chat/completions"), \\
+            with patch.object(server, "_PROVIDER_PROFILES", profiles), \
+                 patch.object(server, "_DEFAULT_PROVIDER_ID", "DEFAULT"), \
+                 patch.object(server, "MODEL_API_TYPE", "openai-compatible"), \
+                 patch.object(server, "MODEL_ENDPOINT", "http://default.invalid/v1/chat/completions"), \
                  patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
                 result = server.call_model_provider({
                     "model": "ignored-default-model", "temperature": 0.0,
@@ -210,7 +210,7 @@ class AgentApiTests(unittest.TestCase):
             "DEFAULT": {"api_type": "openai-compatible", "model": "default"},
             "ANTHROPIC": {"api_type": "anthropic", "model": "claude-test"},
         }
-        with patch.object(server, "_PROVIDER_PROFILES", profiles), \\
+        with patch.object(server, "_PROVIDER_PROFILES", profiles), \
              patch.object(server, "model_plan", side_effect=fake_plan):
             status, response = self.post("/v1/agent/plan", {
                 "session_id": session["session_id"],
