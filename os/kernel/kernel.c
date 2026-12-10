@@ -2620,20 +2620,55 @@ void _start(void) {
             static uint8_t ahci_probe[512];
             int ahci_read_result = ahci_read_sector(0u, 7u, ahci_probe);
             static const char ahci_expected[] = "P141_AHCI_LBA7_READ_TEST";
+            static const char ahci_guard[] = "P141_AHCI_WRITE_TEST_GUARD";
             uint32_t ahci_marker_ok = (ahci_read_result == 0);
             for (uint32_t j = 0; ahci_marker_ok &&
                  j < sizeof(ahci_expected) - 1u; ++j) {
                 if (ahci_probe[j] != (uint8_t)ahci_expected[j])
                     ahci_marker_ok = 0;
             }
+            uint32_t ahci_guard_ok = ahci_marker_ok;
+            for (uint32_t j = 0; ahci_guard_ok &&
+                 j < sizeof(ahci_guard) - 1u; ++j) {
+                if (ahci_probe[128u + j] != (uint8_t)ahci_guard[j])
+                    ahci_guard_ok = 0;
+            }
             if (ahci_marker_ok) {
-                serial_write("AHCI_LBA7_READ_OK bytes=0x200 marker=1\n");
+                serial_write("AHCI_LBA7_READ_OK bytes=0x200 marker=1\\n");
             } else {
-                serial_write("AHCI_LBA7_READ_FAILED code=");
+                serial_write("AHCI_LBA7_READ_UNMARKED code=");
                 serial_hex((uint64_t)(uint32_t)(-ahci_read_result));
-                serial_write(" marker=");
-                serial_hex(ahci_marker_ok);
-                serial_write("\n");
+                serial_write(" write_test=skipped\\n");
+            }
+
+            /*
+             * The write probe is deliberately gated by two independent
+             * signatures in the disposable QEMU test image. Ordinary disks,
+             * including the user's existing qcow2 image, are never written
+             * during boot merely because AHCI detected them.
+             */
+            if (ahci_guard_ok) {
+                static uint8_t write_pattern[512];
+                for (uint32_t j = 0; j < sizeof(write_pattern); ++j)
+                    write_pattern[j] = (uint8_t)(0xa5u ^ (uint8_t)j);
+                int write_result = ahci_write_sector(0u, 8u, write_pattern);
+                int verify_result = (write_result == 0)
+                    ? ahci_read_sector(0u, 8u, ahci_probe) : -99;
+                uint32_t matches = (verify_result == 0);
+                for (uint32_t j = 0; matches && j < sizeof(write_pattern); ++j) {
+                    if (ahci_probe[j] != write_pattern[j]) matches = 0;
+                }
+                if (matches) {
+                    serial_write("AHCI_LBA8_WRITE_READ_OK bytes=0x200\\n");
+                } else {
+                    serial_write("AHCI_LBA8_WRITE_READ_FAILED write_code=");
+                    serial_hex((uint64_t)(uint32_t)(-write_result));
+                    serial_write(" verify_code=");
+                    serial_hex((uint64_t)(uint32_t)(-verify_result));
+                    serial_write("\\n");
+                }
+            } else {
+                serial_write("AHCI_WRITE_TEST_SKIPPED reason=no-disposable-image-guard\\n");
             }
         } else {
             serial_write("AHCI_INIT_FAILED code=");
