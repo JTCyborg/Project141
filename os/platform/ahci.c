@@ -230,7 +230,7 @@ static int identify_port(uint32_t number,volatile struct ahci_hba_port *p) {
     return 0;
 }
 int ahci_init(const struct pci_device_info *device) {
-    controller_info=(struct ahci_controller_info){0};
+    zero_bytes((volatile uint8_t *)&controller_info, sizeof(controller_info));
     hba=0;
     if(!device||device->class_code!=1||device->subclass!=6||
        device->programming_interface!=1)return -1;
