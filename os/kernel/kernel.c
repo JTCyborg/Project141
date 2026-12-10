@@ -2474,12 +2474,16 @@ static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
         "Ollama networking. Identify the next small implementation milestones. "
         "Return JSON only: {\"summary\":\"...\",\"steps\":[{\"id\":\"step-1\","
         "\"kind\":\"inspect\",\"description\":\"...\"}]}";
-    if (!out || capacity < 1024u || ollama_selected_model >= ollama_model_count)
-        return 0;
+    ai_connections_init();
+    if (!out || capacity < 1024u || ai_connections[P141_AI_OLLAMA].model[0] == 0 ||
+        (ai_connections[P141_AI_OLLAMA].model[0] == 'a' &&
+         ai_connections[P141_AI_OLLAMA].model[1] == 'u' &&
+         ai_connections[P141_AI_OLLAMA].model[2] == 't' &&
+         ai_connections[P141_AI_OLLAMA].model[3] == 'o')) return 0;
     uint16_t n = 256u;
     n = network_append_text((char *)out, n, "{\"model\":");
     n = network_append_json_string((char *)out, n, capacity,
-                                   ollama_models[ollama_selected_model]);
+                                   ai_connections[P141_AI_OLLAMA].model);
     if (!n) return 0;
     n = network_append_text((char *)out, n,
         ",\"stream\":false,\"format\":\"json\",\"messages\":[{\"role\":\"system\",\"content\":");
@@ -2524,8 +2528,13 @@ static uint16_t ollama_build_task_chat_request(uint8_t *out, uint16_t capacity) 
         "destructive disk operations. For design, specify interfaces and state "
         "transitions. For source proposals, provide code as a proposal only.";
     char prompt[2048];
+    ai_connections_init();
     if (!out || capacity < 1024u || !ai_active_job.step ||
-        ollama_selected_model >= ollama_model_count) return 0;
+        ai_connections[P141_AI_OLLAMA].model[0] == 0 ||
+        (ai_connections[P141_AI_OLLAMA].model[0] == 'a' &&
+         ai_connections[P141_AI_OLLAMA].model[1] == 'u' &&
+         ai_connections[P141_AI_OLLAMA].model[2] == 't' &&
+         ai_connections[P141_AI_OLLAMA].model[3] == 'o')) return 0;
     uint16_t p = 0;
     p = network_append_text(prompt, p, "Task ID: ");
     p = network_append_text(prompt, p, ai_active_job.step->id);
@@ -2548,7 +2557,7 @@ static uint16_t ollama_build_task_chat_request(uint8_t *out, uint16_t capacity) 
     uint16_t n = 256u;
     n = network_append_text((char *)out, n, "{\"model\":");
     n = network_append_json_string((char *)out, n, capacity,
-                                   ollama_models[ollama_selected_model]);
+                                   ai_connections[P141_AI_OLLAMA].model);
     if (!n) return 0;
     n = network_append_text((char *)out, n,
         ",\"stream\":false,\"messages\":[{\"role\":\"system\",\"content\":");
