@@ -108,6 +108,7 @@ struct ahci_fis_reg_h2d {
 
 static struct ahci_controller_info controller_info;
 static volatile struct ahci_hba_memory *hba;
+static uint64_t hhdm_base;
 static uint64_t command_list_phys[AHCI_MAX_PORTS];
 static uint64_t received_fis_phys[AHCI_MAX_PORTS];
 static uint64_t command_table_phys[AHCI_MAX_PORTS];
@@ -177,13 +178,18 @@ static int identify_port(uint32_t number,volatile struct ahci_hba_port *p) {
     if(!cl||!fb||!ct||!id)return -1;
     command_list_phys[number]=cl; received_fis_phys[number]=fb;
     command_table_phys[number]=ct; identify_buffer_phys[number]=id;
-    zero_bytes((volatile uint8_t *)(uintptr_t)vmm_map_physical(cl),4096);
-    zero_bytes((volatile uint8_t *)(uintptr_t)vmm_map_physical(fb),4096);
-    zero_bytes((volatile uint8_t *)(uintptr_t)vmm_map_physical(ct),4096);
-    zero_bytes((volatile uint8_t *)(uintptr_t)vmm_map_physical(id),4096);
-    uint64_t clv=vmm_map_physical(cl),fbv=vmm_map_physical(fb);
-    uint64_t ctv=vmm_map_physical(ct),idv=vmm_map_physical(id);
-    if(!clv||!fbv||!ctv||!idv)return -2;
+    /*
+     * These pages belong to PMM-managed RAM, not firmware memory or MMIO.
+     * vmm_map_physical() intentionally maps read-only; use the writable
+     * Limine HHDM mapping for CPU initialization and device DMA buffers.
+     */
+    uint64_t clv=hhdm_base+cl,fbv=hhdm_base+fb;
+    uint64_t ctv=hhdm_base+ct,idv=hhdm_base+id;
+    if(clv<cl||fbv<fb||ctv<ct||idv<id)return -2;
+    zero_bytes((volatile uint8_t *)(uintptr_t)clv,4096);
+    zero_bytes((volatile uint8_t *)(uintptr_t)fbv,4096);
+    zero_bytes((volatile uint8_t *)(uintptr_t)ctv,4096);
+    zero_bytes((volatile uint8_t *)(uintptr_t)idv,4096);
     p->clb=(uint32_t)cl;p->clbu=(uint32_t)(cl>>32);
     p->fb=(uint32_t)fb;p->fbu=(uint32_t)(fb>>32);
     p->is=AHCI_PXIS_CLEAR;p->serr=AHCI_PXSERR_CLEAR;
@@ -229,9 +235,11 @@ static int identify_port(uint32_t number,volatile struct ahci_hba_port *p) {
     ++controller_info.identified_ports;
     return 0;
 }
-int ahci_init(const struct pci_device_info *device) {
+int ahci_init(const struct pci_device_info *device, uint64_t hhdm_offset) {
     zero_bytes((volatile uint8_t *)&controller_info, sizeof(controller_info));
     hba=0;
+    hhdm_base=hhdm_offset;
+    if(hhdm_base==0)return -5;
     if(!device||device->class_code!=1||device->subclass!=6||
        device->programming_interface!=1)return -1;
     uint32_t command=pci_read32(device,0x04);
