@@ -592,11 +592,14 @@ struct framebuffer_console {
 
 static struct framebuffer_console fb;
 static int framebuffer_active = 0;
-static char command_line[128];
+static char command_line[256];
 static uint32_t command_length;
 static char ai_provider_id[16] = "NONE";
 static uint8_t ai_provider_selection_active;
 static uint32_t ai_provider_selected_index;
+static uint32_t ai_provider_default_index;
+static char ai_provider_feedback[112];
+static uint32_t ai_provider_feedback_color;
 static uint8_t ollama_server_ip[4] = {192, 168, 1, 133};
 static uint16_t ollama_server_port = 11434;
 static char ollama_models[8][96];
@@ -2282,85 +2285,176 @@ static int ai_connection_value_apply(void) {
     return 1;
 }
 
+static void ai_connection_screen_clear(void) {
+    if (!framebuffer_active) return;
+    if (fb.height > 400u * fb.scale)
+        fb_fill(0u, 300u * fb.scale, fb.width,
+                fb.height - 400u * fb.scale, fb.background);
+}
+
+static const char *ai_provider_api_name(const struct p141_ai_provider_definition *d) {
+    if (!d) return "UNKNOWN";
+    switch (d->api) {
+        case P141_AI_API_OLLAMA: return "OLLAMA REST";
+        case P141_AI_API_GEMINI: return "GOOGLE GEMINI REST";
+        case P141_AI_API_OPENAI_COMPATIBLE: return "OPENAI-COMPATIBLE REST";
+        case P141_AI_API_OPENAI_RESPONSES: return "OPENAI RESPONSES API";
+        case P141_AI_API_ANTHROPIC: return "ANTHROPIC MESSAGES API";
+        default: return "UNKNOWN";
+    }
+}
+
+static const char *ai_provider_auth_name(enum p141_ai_auth_kind auth) {
+    switch (auth) {
+        case P141_AI_AUTH_NONE: return "NO AUTHENTICATION";
+        case P141_AI_AUTH_BEARER: return "BEARER API KEY";
+        case P141_AI_AUTH_QUERY_KEY: return "API KEY QUERY PARAMETER";
+        case P141_AI_AUTH_ANTHROPIC_KEY: return "X-API-KEY HEADER";
+        default: return "UNKNOWN";
+    }
+}
+
 static void ai_provider_menu_redraw(void) {
-    static const char *auth_names[] = {
-        "NONE", "BEARER TOKEN", "QUERY API KEY", "ANTHROPIC API KEY"
-    };
     ai_connections_init();
     if (!framebuffer_active) return;
-    if (fb.height > 300u * fb.scale)
-        fb_fill(0, 300u * fb.scale, fb.width,
-                fb.height - 300u * fb.scale, fb.background);
-    fb_progress(1, "AI CONNECTIONS - EDITABLE PROVIDER PROFILES",
+    ai_connection_screen_clear();
+
+    fb_progress(1, "PROVIDERS  [3]  -  CONNECTION MANAGER",
                 rgb(235, 190, 90));
-    fb_progress(2, "UP/DOWN SELECT  E EDIT  ENTER CONNECT  ESC BACK",
+    fb_progress(2, "UP/DOWN: MOVE  1-6: SELECT  ENTER: CONNECT  E: EDIT",
                 rgb(170, 205, 238));
+
     for (uint32_t i = 0u; i < P141_AI_PROVIDER_COUNT; ++i) {
-        char line[112];
+        const struct p141_ai_provider_definition *d =
+            p141_ai_provider_get((enum p141_ai_provider_id)i);
+        char line[128];
         uint32_t n = 0u;
-        line[n++] = (i == ai_provider_selected_index) ? '>' : ' ';
-        line[n++] = ' ';
-        line[n++] = (char)('1' + i);
-        line[n++] = '.';
-        line[n++] = ' ';
-        const char *name = ai_provider_names[i];
-        while (*name && n + 1u < sizeof(line)) line[n++] = *name++;
-        line[n] = 0;
-        fb_progress(3u + i, line, i == ai_provider_selected_index
-            ? rgb(95, 210, 160) : rgb(170, 205, 238));
+        line[0] = 0;
+        fb_append_text(line, sizeof(line), &n,
+                       i == ai_provider_selected_index ? "> " : "  ");
+        fb_append_text(line, sizeof(line), &n,
+                       i == ai_provider_default_index ? "[*] " : "[ ] ");
+        fb_append_u32(line, sizeof(line), &n, i + 1u);
+        fb_append_text(line, sizeof(line), &n, "  ");
+        fb_append_text(line, sizeof(line), &n, d ? d->name : "UNKNOWN");
+        if (i == P141_AI_OLLAMA)
+            fb_append_text(line, sizeof(line), &n, "  (LOCAL)");
+        else
+            fb_append_text(line, sizeof(line), &n, "  (CLOUD)");
+        fb_progress(3u + i, line,
+                    i == ai_provider_selected_index
+                        ? rgb(95, 210, 160) : rgb(170, 205, 238));
     }
 
-    const struct p141_ai_provider_definition *definition =
+    const struct p141_ai_provider_definition *d =
         p141_ai_provider_get((enum p141_ai_provider_id)ai_provider_selected_index);
-    const struct p141_ai_connection *connection =
+    const struct p141_ai_connection *c =
         &ai_connections[ai_provider_selected_index];
-    if (definition) {
+    if (d) {
         char line[256];
         uint32_t n = 0u;
         line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "SERVER: ");
-        fb_append_text(line, sizeof(line), &n, connection->host);
-        fb_append_text(line, sizeof(line), &n, ":");
-        fb_append_u32(line, sizeof(line), &n, connection->port);
-        fb_progress(10, line, rgb(170, 205, 238));
+        fb_append_text(line, sizeof(line), &n, "SELECTED: ");
+        fb_append_text(line, sizeof(line), &n, d->name);
+        fb_append_text(line, sizeof(line), &n, "  |  ");
+        fb_append_text(line, sizeof(line), &n, ai_provider_api_name(d));
+        fb_progress(10, line, rgb(235, 190, 90));
 
         n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "MODEL: ");
-        fb_append_text(line, sizeof(line), &n, connection->model);
-        fb_append_text(line, sizeof(line), &n, "   KEY: ");
-        fb_append_text(line, sizeof(line), &n,
-            definition->auth == P141_AI_AUTH_NONE ? "NOT REQUIRED" :
-            (connection->api_key[0] ? "SET (HIDDEN)" : "NOT SET"));
+        fb_append_text(line, sizeof(line), &n, "ENDPOINT: ");
+        fb_append_text(line, sizeof(line), &n, d->tls_required ? "https://" : "http://");
+        fb_append_text(line, sizeof(line), &n, c->host);
+        fb_append_text(line, sizeof(line), &n, ":");
+        fb_append_u32(line, sizeof(line), &n, c->port);
         fb_progress(11, line, rgb(170, 205, 238));
 
         n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "AUTH: ");
-        fb_append_text(line, sizeof(line), &n,
-            (uint32_t)definition->auth < 4u ? auth_names[definition->auth] : "UNKNOWN");
-        fb_append_text(line, sizeof(line), &n, "   TLS: ");
-        fb_append_text(line, sizeof(line), &n,
-            definition->tls_required ? "REQUIRED" : "NOT REQUIRED");
+        fb_append_text(line, sizeof(line), &n, "MODEL: ");
+        fb_append_text(line, sizeof(line), &n, c->model);
         fb_progress(12, line, rgb(170, 205, 238));
 
         n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "MODEL CATALOG: ");
-        fb_append_text(line, sizeof(line), &n, definition->models_path);
+        fb_append_text(line, sizeof(line), &n, "AUTH: ");
+        fb_append_text(line, sizeof(line), &n, ai_provider_auth_name(d->auth));
+        fb_append_text(line, sizeof(line), &n, "  |  KEY: ");
+        fb_append_text(line, sizeof(line), &n,
+                       d->auth == P141_AI_AUTH_NONE ? "NOT NEEDED" :
+                       (c->api_key[0] ? "SET (HIDDEN)" : "NOT SET"));
         fb_progress(13, line, rgb(170, 205, 238));
 
         n = 0u; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "CHAT API: ");
-        fb_append_text(line, sizeof(line), &n, definition->chat_path);
-        fb_progress(14, line, rgb(170, 205, 238));
+        fb_append_text(line, sizeof(line), &n, "STATUS: ");
+        if (d->id == P141_AI_OLLAMA) {
+            fb_append_text(line, sizeof(line), &n, "NATIVE HTTP AVAILABLE");
+        } else {
+            fb_append_text(line, sizeof(line), &n, "WAITING FOR NATIVE TLS");
+        }
+        fb_progress(14, line, d->tls_required
+                    ? rgb(235, 190, 90) : rgb(95, 210, 160));
     }
+
     if (ai_connection_edit_mode) {
-        fb_progress(15, "EDIT FIELD: UP/DOWN CHOOSE  ENTER TYPE VALUE",
+        fb_progress(16, "EDIT PROFILE: UP/DOWN CHOOSE FIELD  ENTER: EDIT VALUE",
                     rgb(95, 210, 160));
-        fb_progress(16, ai_connection_field_name(ai_connection_edit_field),
-                    rgb(235, 190, 90));
+        for (uint32_t field = 0u; field < ai_connection_field_count(); ++field) {
+            if (field == ai_connection_edit_field) {
+                char line[96];
+                uint32_t n = 0u;
+                line[0] = 0;
+                fb_append_text(line, sizeof(line), &n, "EDITING FIELD: ");
+                fb_append_text(line, sizeof(line), &n,
+                               ai_connection_field_name((uint8_t)field));
+                fb_progress(17, line, rgb(235, 190, 90));
+            }
+        }
+        fb_progress(18, "ESC: RETURN TO PROVIDER LIST",
+                    rgb(170, 205, 238));
     } else {
-        fb_progress(15, "PROFILE VALUES ARE RAM-ONLY UNTIL ENCRYPTED STORAGE EXISTS",
-                    rgb(235, 190, 90));
+        fb_progress(16, "ENTER: CONNECT  T: TEST  E: EDIT  S: SET DEFAULT",
+                    rgb(95, 210, 160));
+        fb_progress(17, "UP/DOWN: NAVIGATE  1-6: QUICK SELECT  ESC: CLOSE",
+                    rgb(170, 205, 238));
     }
+    fb_progress(19, "[*] = DEFAULT PROVIDER  KEY VALUES ARE NEVER DISPLAYED",
+                rgb(135, 165, 198));
+    if (ai_provider_feedback[0])
+        fb_progress(20, ai_provider_feedback,
+                    ai_provider_feedback_color ? ai_provider_feedback_color :
+                    rgb(235, 190, 90));
+}
+
+static void ai_connection_value_begin(void) {
+    struct p141_ai_connection *c = &ai_connections[ai_provider_selected_index];
+    const char *value = "";
+    if (ai_connection_edit_field == 0u) value = c->host;
+    else if (ai_connection_edit_field == 1u) {
+        uint32_t n = 0u, port = c->port;
+        do {
+            if (n + 1u < sizeof(command_line))
+                command_line[n++] = (char)('0' + port % 10u);
+            port /= 10u;
+        } while (port && n + 1u < sizeof(command_line));
+        for (uint32_t i = 0u; i < n / 2u; ++i) {
+            char t = command_line[i];
+            command_line[i] = command_line[n - 1u - i];
+            command_line[n - 1u - i] = t;
+        }
+        command_line[n] = 0;
+        command_length = n;
+        ai_connection_value_mode = 1u;
+        ai_connection_value_redraw();
+        return;
+    } else if (ai_connection_edit_field == 2u) value = c->model;
+    else if (ai_connection_edit_field == 3u) value = c->api_key;
+    command_length = 0u;
+    while (value[command_length] &&
+           command_length + 1u < sizeof(command_line)) {
+        command_line[command_length] = value[command_length];
+        ++command_length;
+    }
+    command_line[command_length] = 0;
+    ai_connection_value_mode = 1u;
+    ai_connection_value_redraw();
 }
 static void ai_provider_confirm(const char *input_method) {
     static const char *ids[6] = {
