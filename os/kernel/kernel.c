@@ -9,6 +9,7 @@
 #include "arp.h"
 #include "ipv4.h"
 #include "udp.h"
+#include "dns.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -543,6 +544,8 @@ static uint8_t dhcp_request_sent;
 static uint8_t gateway_mac[6];
 static uint8_t gateway_mac_ready;
 static uint8_t dns_query_sent;
+static uint8_t dns_resolved_address[4];
+static uint8_t dns_name_resolved;
 
 static void serial_ipv4(const uint8_t *ip) {
     for (uint32_t i = 0; i < 4; ++i) {
@@ -817,15 +820,21 @@ static void network_poll(void) {
                                 ip_payload_length, &source_port,
                                 &destination_port, &udp_payload,
                                 &udp_payload_length) &&
-            source_port == 53 && destination_port == 53000 &&
-            udp_payload_length >= 12 &&
-            udp_payload[0] == 0x01 && udp_payload[1] == 0x41 &&
-            (udp_payload[2] & 0x80u) != 0) {
-            serial_write("DNS_RESPONSE_RX bytes=");
-            serial_hex(udp_payload_length);
-            serial_write(" server=");
-            serial_ipv4(source_ip);
-            serial_write("\n");
+            source_port == 53 && destination_port == 53000) {
+            int dns_result = network_dns_parse_a(udp_payload,
+                                                  udp_payload_length,
+                                                  0x0141,
+                                                  dns_resolved_address);
+            if (dns_result > 0) {
+                dns_name_resolved = 1;
+                serial_write("DNS_A_RECORD example.com=");
+                serial_ipv4(dns_resolved_address);
+                serial_write("\n");
+            } else if (dns_result < 0) {
+                serial_write("DNS_RESPONSE_INVALID\\n");
+            } else {
+                serial_write("DNS_RESPONSE_NO_A_RECORD\\n");
+            }
         }
         }
     }
