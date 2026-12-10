@@ -563,7 +563,7 @@ static uint8_t ai_tcp_stage;
 static uint16_t ai_tcp_local_port = 49152;
 static uint32_t ai_tcp_local_sequence = 0x14100010u;
 static uint32_t ai_tcp_remote_sequence;
-static char ai_http_response[4096];
+static char ai_http_response[16384];
 static uint16_t ai_http_response_length;
 
 static int network_ip_equal(const uint8_t *a, const uint8_t *b) {
@@ -900,7 +900,7 @@ static void network_ai_tcp_connect(void) {
     int result = network_tcp_send(gateway_mac, network_config.address,
                                   network_config.gateway, ai_tcp_local_port, 8787,
                                   ai_tcp_local_sequence, 0,
-                                  NETWORK_TCP_SYN, 4096, 0, 0, 0x0144);
+                                  NETWORK_TCP_SYN, 16384, 0, 0, 0x0144);
     serial_write("AI_GATEWAY_TCP_SYN_TX result=");
     serial_hex((uint64_t)(uint32_t)result);
     serial_write("\n");
@@ -1041,7 +1041,7 @@ static void network_poll(void) {
                         gateway_mac, network_config.address,
                         network_config.gateway, ai_tcp_local_port, 8787,
                         ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
-                        NETWORK_TCP_ACK | NETWORK_TCP_PSH, 4096,
+                        NETWORK_TCP_ACK | NETWORK_TCP_PSH, 16384,
                         request, request_length, (uint16_t)(0x0145u + ai_tcp_stage));
                     if (request_result > 0) {
                         ai_tcp_local_sequence += 1u + request_length;
@@ -1109,7 +1109,7 @@ static void network_poll(void) {
                             gateway_mac, network_config.address,
                             network_config.gateway, ai_tcp_local_port, 8787,
                             ai_tcp_local_sequence, ai_tcp_remote_sequence,
-                            NETWORK_TCP_ACK, 4096, 0, 0, 0x0146);
+                            NETWORK_TCP_ACK, 16384, 0, 0, 0x0146);
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0 && ai_tcp_stage == 0 &&
                         ai_http_health_reported && !ai_session_request_started) {
