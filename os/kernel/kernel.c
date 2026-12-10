@@ -751,12 +751,10 @@ static void fb_agent_refresh(void) {
 static void fb_progress_init(void) {
     const uint32_t label = rgb(135, 165, 198);
     fb_progress(0, "NETWORK: WAITING FOR DHCP", label);
-    fb_progress(1, "AI GATEWAY: NOT CONNECTED", label);
-    fb_progress(2, "AI SESSION: NOT CREATED", label);
-    fb_progress(3, "AI PLAN: WAITING", label);
-    fb_progress(4, "PLAN SUMMARY:", label);
-    fb_progress(5, "WAITING FOR OLLAMA MODEL CATALOG", label);
-    fb_progress(6, "AGENT PLAN - STEP / STATUS / TYPE / ID", label);
+    fb_progress(1, "OLLAMA: WAITING FOR CONNECTION", label);
+    fb_progress(2, "OLLAMA MODEL CATALOG: WAITING", label);
+    fb_progress(3, "SELECT MODEL WITH MODEL N", label);
+    fb_progress(6, "NATIVE AGENT - STEP / STATUS / TYPE / ID", label);
     fb_progress(19, "CURRENT TASK DETAILS", label);
     fb_progress(20, "TASK: NOT SELECTED", label);
     fb_progress(21, "OBJECTIVE: WAITING", label);
@@ -987,8 +985,8 @@ struct network_ipv4_config {
 
 static struct network_ipv4_config network_config;
 static uint8_t dhcp_request_sent;
-static uint8_t gateway_mac[6];
-static uint8_t gateway_mac_ready;
+static uint8_t router_mac[6];
+static uint8_t router_mac_ready;
 static uint8_t dns_next_hop[4];
 static uint8_t dns_next_hop_mac[6];
 static uint8_t dns_next_hop_mac_ready;
@@ -1248,7 +1246,7 @@ static uint16_t network_checksum(const uint8_t *data, uint32_t length) {
     return (uint16_t)~sum;
 }
 
-static void network_icmp_ping_gateway(void) {
+static void network_icmp_ping_router(void) {
     uint8_t packet[16];
     volatile uint8_t *clear = packet;
     for (uint32_t i = 0; i < sizeof(packet); ++i) clear[i] = 0;
@@ -1260,7 +1258,7 @@ static void network_icmp_ping_gateway(void) {
     uint16_t sum = network_checksum(packet, sizeof(packet));
     packet[2] = (uint8_t)(sum >> 8);
     packet[3] = (uint8_t)sum;
-    int result = network_ipv4_send(gateway_mac, network_config.address,
+    int result = network_ipv4_send(router_mac, network_config.address,
                                    network_config.gateway, 1, packet,
                                    sizeof(packet), 0x0141);
     serial_write("ICMP_ECHO_REQUEST_TX result=");
@@ -1720,9 +1718,9 @@ static void ollama_render_model_list(void) {
 }
 
 static void network_ai_tcp_connect(void) {
-    if (ai_tcp_syn_sent || !gateway_mac_ready || !network_config.configured)
+    if (ai_tcp_syn_sent || !router_mac_ready || !network_config.configured)
         return;
-    int result = network_tcp_send(gateway_mac, network_config.address,
+    int result = network_tcp_send(router_mac, network_config.address,
                                   ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                                   ai_tcp_local_sequence, 0,
                                   NETWORK_TCP_SYN, 32768, 0, 0, 0x0144);
@@ -1860,12 +1858,12 @@ static void network_poll(void) {
             serial_hex(arp_sender_mac[i]);
         }
         serial_write("\n");
-        if (!gateway_mac_ready &&
+        if (!router_mac_ready &&
             network_ip_equal(arp_sender_ip, network_config.gateway)) {
-            for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
-            gateway_mac_ready = 1;
-            fb_progress(1, "AI GATEWAY: NETWORK ROUTE READY", rgb(95, 210, 160));
-            network_icmp_ping_gateway();
+            for (uint32_t i = 0; i < 6; ++i) router_mac[i] = arp_sender_mac[i];
+            router_mac_ready = 1;
+            fb_progress(1, "NETWORK ROUTE: READY", rgb(95, 210, 160));
+            network_icmp_ping_router();
             network_ai_tcp_connect();
         }
         if (!dns_next_hop_mac_ready &&
@@ -1986,7 +1984,7 @@ static void network_poll(void) {
                             "AI_GATEWAY_HTTP_REQUEST_BUILD_FAILED\\n");
                     }
                     int request_result = network_tcp_send_stream(
-                        gateway_mac, network_config.address,
+                        router_mac, network_config.address,
                         ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                         ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
                         NETWORK_TCP_ACK | NETWORK_TCP_PSH, 32768,
@@ -1994,7 +1992,7 @@ static void network_poll(void) {
                     if (request_result > 0) {
                         ai_tcp_local_sequence += 1u + request_length;
                         ai_tcp_connected = 1;
-                        fb_progress(1, "AI GATEWAY: TCP CONNECTED", rgb(95, 210, 160));
+                        fb_progress(1, "OLLAMA: TCP CONNECTED", rgb(95, 210, 160));
                         serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
                         if (ai_tcp_stage == 0)
                             serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
@@ -2029,7 +2027,7 @@ static void network_poll(void) {
                                 "AI_GATEWAY_TCP_DUPLICATE_SEGMENT\n" :
                                 "AI_GATEWAY_TCP_OUT_OF_ORDER_SEGMENT\n");
                             (void)network_tcp_send(
-                                gateway_mac, network_config.address,
+                                router_mac, network_config.address,
                                 ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                                 ai_tcp_local_sequence, ai_tcp_remote_sequence,
                                 NETWORK_TCP_ACK, 32768, 0, 0, 0x0147);
@@ -2129,7 +2127,7 @@ static void network_poll(void) {
                             serial_write("\nAI_PLAN_STEP_COUNT ");
                             serial_u32(ai_plan_step_count);
                             serial_write("\n");
-                            serial_write("[BOOT] PHASE 5/5 DONE: GATEWAY SESSION AND AGENT PLAN\n");
+                            serial_write("[BOOT] PHASE 5/5 DONE: OLLAMA MODEL CATALOG\n");
                             serial_write("\n========== AGENT EXECUTION PLAN ==========\n");
                             serial_agent_progress("PLAN_LOADED");
                             for (uint32_t step_i = 0;
@@ -2398,7 +2396,7 @@ static void network_poll(void) {
                     if (tcp_payload_length != 0 ||
                         (flags & NETWORK_TCP_FIN) != 0) {
                         (void)network_tcp_send(
-                            gateway_mac, network_config.address,
+                            router_mac, network_config.address,
                             ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                             ai_tcp_local_sequence, ai_tcp_remote_sequence,
                             NETWORK_TCP_ACK, 32768, 0, 0, 0x0146);
@@ -3120,7 +3118,7 @@ void _start(void) {
     }
 
     serial_write("[BOOT] PHASE 4/5 DONE: STORAGE DEVICE DISCOVERY\n");
-    serial_write("[BOOT] PHASE 5/5 START: NETWORK, GATEWAY AND AGENT\n");
+    serial_write("[BOOT] PHASE 5/5 START: NETWORK, OLLAMA AND AGENT\n");
     if (pci_info->has_virtio_network) {
         int net_result = virtio_net_init(&pci_info->first_virtio_network,
                                         hhdm_request.response->offset);
