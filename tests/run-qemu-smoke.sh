@@ -37,9 +37,11 @@ fi
 }
 
 mkdir -p "$LOG_DIR"
-# Two independent disposable, unpartitioned images are used to exercise both
-# storage transports. QEMU cannot acquire a writable lock on one image twice.
-# The kernel currently performs inventory/read-only probes; no sector writes.
+# Two independent disposable, unpartitioned images exercise both storage
+# transports. QEMU cannot acquire a writable lock on one image twice. The AHCI
+# image is seeded with two test-only signatures at LBA 7; only when both match
+# does the kernel write and verify the known disposable sector at LBA 8. The
+# VirtIO block path remains read-only. Never substitute a user disk here.
 VIRTIO_TEST_DISK="$LOG_DIR/virtio-storage-test.raw"
 AHCI_TEST_DISK="$LOG_DIR/ahci-storage-test.raw"
 truncate -s 16M "$VIRTIO_TEST_DISK"
