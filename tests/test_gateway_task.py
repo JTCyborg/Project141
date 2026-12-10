@@ -59,7 +59,7 @@ class TaskValidationTests(unittest.TestCase):
             "id": "step-3",
             "kind": "write_source_proposal",
             "description": (
-                "Implement RAM-only audit trail with 24 records, append-only "
+                "Implement RAM-only audit trail with 64 records, append-only "
                 "semantics, complete audit.h and audit.c files."
             ),
             "inputs": {"proposal_only": True, "physical_disk_writes": False},
@@ -67,7 +67,7 @@ class TaskValidationTests(unittest.TestCase):
         task = gateway.model_task(step, {"architecture": "x86_64"})
         self.assertEqual(task["task_id"], "step-3")
         self.assertEqual(task["kind"], "write_source_proposal")
-        self.assertIn("24 records", task["context"])
+        self.assertIn("64 records", task["context"])
         self.assertIn("complete files", task["context"])
         self.assertIn("lost on reboot", task["context"])
         self.assertEqual(task["execution_mode"], "proposal_only")
