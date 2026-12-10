@@ -2576,6 +2576,15 @@ static void network_poll(void) {
             fb_progress(1, "NETWORK ROUTE: READY", rgb(95, 210, 160));
             network_icmp_ping_router();
             serial_write("NETWORK_ROUTE_READY_WAITING_FOR_AI_PROVIDER_SELECTION\n");
+            if (!ai_provider_selection_active && command_equals(ai_provider_id, "OLLAMA")) {
+                ai_tcp_stage = 0;
+                ai_tcp_connected = 0;
+                ai_tcp_syn_sent = 0;
+                ai_tcp_local_port = 49160u;
+                ai_tcp_remote_sequence = 0;
+                ai_tcp_local_sequence = 0x14106010u;
+                network_ai_tcp_connect();
+            }
         }
         if (!dns_next_hop_mac_ready &&
             network_ip_equal(arp_sender_ip, dns_next_hop)) {
