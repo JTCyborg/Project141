@@ -2858,6 +2858,8 @@ void _start(void) {
             serial_write(" identified=");
             serial_hex(ahci->identified_ports);
             serial_write("\n");
+            static uint8_t ahci_inventory_lba0[512];
+            static uint8_t ahci_inventory_lba1[512];
             for (uint32_t i = 0; i < AHCI_MAX_PORTS; ++i) {
                 const struct ahci_port_info *port = &ahci->ports[i];
                 if (!port->present) continue;
@@ -2872,6 +2874,36 @@ void _start(void) {
                 serial_write(" serial=");
                 serial_write(port->serial);
                 serial_write("\n");
+
+                /*
+                 * Inventory every identified AHCI disk, not just port 0.
+                 * This is strictly read-only: only LBA 0 and LBA 1 are read.
+                 * An unpartitioned result is not evidence that any other
+                 * sector is unused or safe for a journal.
+                 */
+                if (port->identified && port->capacity_sectors > 1u) {
+                    int lba0_result = ahci_read_sector(
+                        port->port_number, 0u, ahci_inventory_lba0);
+                    int lba1_result = ahci_read_sector(
+                        port->port_number, 1u, ahci_inventory_lba1);
+                    if (lba0_result == 0 && lba1_result == 0) {
+                        struct disk_inventory inventory;
+                        if (disk_inventory_analyze(
+                                ahci_inventory_lba0, ahci_inventory_lba1,
+                                port->capacity_sectors, &inventory) == 0) {
+                            serial_disk_inventory("ahci", port->port_number,
+                                                  &inventory);
+                        }
+                    } else {
+                        serial_write("AHCI_DISK_INVENTORY_READ_FAILED port=");
+                        serial_hex(port->port_number);
+                        serial_write(" lba0=");
+                        serial_hex((uint64_t)(uint32_t)(-lba0_result));
+                        serial_write(" lba1=");
+                        serial_hex((uint64_t)(uint32_t)(-lba1_result));
+                        serial_write("\n");
+                    }
+                }
             }
             static uint8_t ahci_probe[512];
             static uint8_t ahci_lba0[512];
