@@ -41,7 +41,7 @@ COMMON_CFLAGS=(--target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror \
   -ffreestanding -fno-stack-protector -fno-pic -fno-pie \
   -mno-red-zone -mcmodel=kernel -mgeneral-regs-only \
   -mno-mmx -mno-sse -mno-sse2 \
-  -I"$ROOT/os/kernel" -I"$ROOT/os/memory" -I"$ROOT/os/platform" -I"$ROOT/os/net" -I"$ROOT/os/agent" -I"$ROOT/os/storage")
+  -I"$ROOT/os/kernel" -I"$ROOT/os/ai" -I"$ROOT/os/memory" -I"$ROOT/os/platform" -I"$ROOT/os/net" -I"$ROOT/os/agent" -I"$ROOT/os/storage")
 KERNEL_TEST_CFLAGS=()
 case "${PROJECT141_ENABLE_AHCI_WRITE_TEST:-0}" in
   0) ;;
