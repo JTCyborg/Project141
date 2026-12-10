@@ -198,6 +198,40 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(captured["payload"]["model"], "claude-test")
         self.assertEqual(result["choices"][0]["message"]["content"], '{"ok":true}')
 
+    def test_http_request_selects_native_provider_profile(self):
+        status, session = self.post("/v1/sessions", {
+            "device_id": "provider-selection-test", "inventory": {}})
+        self.assertEqual(status, 201)
+        selected = {}
+        def fake_plan(goal, inventory):
+            selected["provider_id"] = server.ACTIVE_PROVIDER_ID.get()
+            return {"summary": "test plan", "steps": []}
+        profiles = {
+            "DEFAULT": {"api_type": "openai-compatible", "model": "default"},
+            "ANTHROPIC": {"api_type": "anthropic", "model": "claude-test"},
+        }
+        with patch.object(server, "_PROVIDER_PROFILES", profiles), \\
+             patch.object(server, "model_plan", side_effect=fake_plan):
+            status, response = self.post("/v1/agent/plan", {
+                "session_id": session["session_id"],
+                "session_token": session["session_token"],
+                "provider_id": "ANTHROPIC",
+                "goal": "test provider selection"})
+        self.assertEqual(status, 200, response)
+        self.assertEqual(selected["provider_id"], "ANTHROPIC")
+
+    def test_http_rejects_unknown_provider_profile(self):
+        status, session = self.post("/v1/sessions", {
+            "device_id": "provider-selection-invalid-test", "inventory": {}})
+        self.assertEqual(status, 201)
+        status, response = self.post("/v1/agent/plan", {
+            "session_id": session["session_id"],
+            "session_token": session["session_token"],
+            "provider_id": "NOT_CONFIGURED",
+            "goal": "test unknown provider"})
+        self.assertEqual(status, 400)
+        self.assertEqual(response.get("error"), "unknown_provider_profile")
+
     def test_source_inspection_uses_file_specific_guidance_and_verifies_quotes(self):
         import urllib.request
         from unittest.mock import MagicMock
