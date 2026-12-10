@@ -605,7 +605,7 @@ static uint8_t ai_iteration_request[32768];
 static uint32_t ai_selected_step_index;
 static char ai_task_id[32];
 static char ai_task_kind[32];
-static char ai_task_objective[192];
+static char ai_task_objective[512];
 static char ai_task_context[1024];
 static char ai_task_risk[16];
 static char ai_task_execution_mode[32];
