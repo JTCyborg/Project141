@@ -454,7 +454,8 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
     return {"summary": summary[:4000], "files": [], "jobs": []}
 
 
-def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]]) -> dict[str, Any]:
+def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[str, str]],
+                    task_kind: str) -> dict[str, Any]:
     """Ask the model for a bounded change set; repair one schema-invalid response."""
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
@@ -526,6 +527,18 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
             value = decode_model_object(content, choice.get("finish_reason"))
             try:
                 validated = validate_iteration(value)
+                # Inspect/design/review are read-only phases. The native RAM
+                # workspace currently supports replacement of existing files,
+                # not creation of new files; never let a design response turn
+                # into an accidental or unsupported source mutation.
+                if task_kind in {"inspect", "design", "review"}:
+                    if validated["files"] or validated["jobs"]:
+                        print("project141-ai-server: READ_ONLY_TASK_OUTPUT_SUPPRESSED "
+                              "kind=" + task_kind +
+                              " files=" + str(len(validated["files"])) +
+                              " jobs=" + str(len(validated["jobs"])), flush=True)
+                    validated["files"] = []
+                    validated["jobs"] = []
                 # A small local model can occasionally ignore a long manifest and
                 # falsely claim that no files were supplied. Never let that false
                 # statement become the native agent's inspection result.
@@ -720,7 +733,11 @@ class Handler(BaseHTTPRequestHandler):
                             or not isinstance(entry.get("content"), str)
                             or len(entry["content"].encode("utf-8")) > 32768):
                         raise ApiError(400, "invalid_workspace_manifest_entry")
-                iteration = model_iteration(goal.strip(), session["inventory"], manifest)
+                task_kind = body.get("task_kind")
+                if task_kind not in ALLOWED:
+                    raise ApiError(400, "invalid_iteration_task_kind")
+                iteration = model_iteration(goal.strip(), session["inventory"],
+                                            manifest, task_kind)
                 self.send_json(200, {"protocol_version": "1",
                     "device_id": session["device_id"], "iteration": iteration,
                     "execution_status": "bounded_change_set"})
