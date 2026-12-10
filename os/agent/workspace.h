@@ -20,6 +20,7 @@ uint32_t agent_workspace_count(void);
 uint32_t agent_workspace_total_size(void);
 const struct agent_workspace_file *agent_workspace_get(uint32_t index);
 int agent_workspace_replace(const char *path, const char *content, uint32_t size);
+int agent_workspace_path_valid(const char *path);
 int agent_workspace_put(const char *path, const char *content, uint32_t size);
 
 #endif
