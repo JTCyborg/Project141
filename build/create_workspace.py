@@ -13,6 +13,8 @@ SOURCES = (
     "os/agent/agent.c",
     "os/agent/workspace.h",
     "os/agent/workspace.c",
+    "os/agent/audit.h",
+    "os/agent/audit.c",
     "os/net/tcp.h",
     "os/net/tcp.c",
     "os/platform/virtio_net.h",
