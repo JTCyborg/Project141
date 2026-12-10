@@ -85,6 +85,8 @@ static void network_ai_tcp_connect(void);
 static void ollama_start_selected_model(void);
 static void ollama_model_menu_redraw(void);
 static void ollama_model_confirm(const char *input_method);
+static void ai_provider_menu_redraw(void);
+static void ai_provider_confirm(const char *input_method);
 static void fb_plan_step_render(uint32_t index, const char *status,
                                 const char *id, const char *kind);
 
@@ -586,7 +588,9 @@ static struct framebuffer_console fb;
 static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
-static char ai_provider_id[16] = "OLLAMA";
+static char ai_provider_id[16] = "NONE";
+static uint8_t ai_provider_selection_active;
+static uint32_t ai_provider_selected_index;
 static const uint8_t ollama_server_ip[4] = {192, 168, 1, 133};
 static const uint16_t ollama_server_port = 11434;
 static char ollama_models[8][96];
@@ -1040,6 +1044,14 @@ static void keyboard_process_scancode(uint8_t scan) {
     if (keyboard_extended_prefix) {
         keyboard_extended_prefix = 0;
         if ((scan & 0x80u) != 0) return;
+        if (ai_provider_selection_active) {
+            if (scan == 0x48 && ai_provider_selected_index > 0u) {
+                --ai_provider_selected_index; ai_provider_menu_redraw();
+            } else if (scan == 0x50 && ai_provider_selected_index < 5u) {
+                ++ai_provider_selected_index; ai_provider_menu_redraw();
+            } else if (scan == 0x1c) ai_provider_confirm("arrows-enter");
+            return;
+        }
         if (!ollama_model_selection_active) return;
         if (scan == 0x48 && ollama_selected_model != 0u) {
             --ollama_selected_model;
@@ -1054,6 +1066,13 @@ static void keyboard_process_scancode(uint8_t scan) {
         return;
     }
     if ((scan & 0x80) != 0) return;
+    if (ai_provider_selection_active) {
+        if (scan >= 0x02 && scan <= 0x07) {
+            ai_provider_selected_index = (uint32_t)(scan - 0x02u);
+            ai_provider_confirm("digit");
+        } else if (scan == 0x1c) ai_provider_confirm("enter");
+        return;
+    }
     if (ollama_model_selection_active) {
         if (scan >= 0x02 && scan <= 0x09) {
             uint32_t index = (uint32_t)(scan - 0x02u);
@@ -1999,6 +2018,69 @@ static int ollama_parse_model_list(void) {
     return ollama_model_count != 0;
 }
 
+static const char *ai_provider_names[6] = {
+    "OLLAMA - LOCAL SERVER",
+    "GEMINI - AI STUDIO FREE TIER",
+    "GROQ - FREE DEVELOPER TIER",
+    "OPENROUTER - FREE MODELS",
+    "OPENAI - API",
+    "ANTHROPIC - API"
+};
+
+static void ai_provider_menu_redraw(void) {
+    if (!framebuffer_active) return;
+    fb_progress(1, "SELECT AI PROVIDER - NO DEFAULT PROVIDER", rgb(235, 190, 90));
+    fb_progress(2, "ARROWS + ENTER TO SELECT / KEYS 1-6", rgb(170, 205, 238));
+    for (uint32_t i = 0; i < 6u; ++i) {
+        char line[112]; uint32_t n = 0;
+        line[n++] = (i == ai_provider_selected_index) ? '>' : ' ';
+        line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
+        const char *name = ai_provider_names[i];
+        while (*name && n + 1u < sizeof(line)) line[n++] = *name++;
+        line[n] = 0;
+        fb_progress(3u + i, line, i == ai_provider_selected_index
+            ? rgb(95, 210, 160) : rgb(170, 205, 238));
+    }
+    fb_progress(10, "CLOUD PROVIDERS REQUIRE NATIVE HTTPS/TLS", rgb(235, 190, 90));
+    fb_progress(11, "FREE TIERS HAVE QUOTAS; NOT UNLIMITED", rgb(170, 205, 238));
+}
+
+static void ai_provider_confirm(const char *input_method) {
+    static const char *ids[6] = {
+        "OLLAMA", "GEMINI", "GROQ", "OPENROUTER", "OPENAI", "ANTHROPIC"
+    };
+    if (!ai_provider_selection_active || ai_provider_selected_index >= 6u) return;
+    const char *id = ids[ai_provider_selected_index];
+    uint32_t n = 0;
+    while (id[n] && n + 1u < sizeof(ai_provider_id)) {
+        ai_provider_id[n] = id[n]; ++n;
+    }
+    ai_provider_id[n] = 0;
+    serial_write("AI_PROVIDER_SELECTED id="); serial_write(ai_provider_id);
+    serial_write(" input="); serial_write(input_method); serial_write("\n");
+    if (ai_provider_selected_index != 0u) {
+        fb_progress(1, "CLOUD HTTPS/TLS NOT IMPLEMENTED", rgb(240, 150, 100));
+        fb_progress(2, "NO CLOUD REQUEST SENT; SELECT OLLAMA TO CONTINUE", rgb(235, 190, 90));
+        serial_write("AI_PROVIDER_UNAVAILABLE reason=native_tls_not_implemented\n");
+        return;
+    }
+    ai_provider_selection_active = 0;
+    fb_progress(1, "OLLAMA SELECTED - WAITING FOR MODEL CATALOG", rgb(95, 210, 160));
+    fb_progress(2, "CONNECTING TO LOCAL SERVER 192.168.1.133:11434", rgb(170, 205, 238));
+    serial_write("OLLAMA_PROVIDER_ACTIVATED\n");
+    if (router_mac_ready && network_config.configured) {
+        ai_tcp_stage = 0;
+        ai_tcp_connected = 0;
+        ai_tcp_syn_sent = 0;
+        ai_tcp_local_port = 49160u;
+        ai_tcp_remote_sequence = 0;
+        ai_tcp_local_sequence = 0x14106010u;
+        network_ai_tcp_connect();
+    } else {
+        fb_progress(1, "OLLAMA SELECTED - WAITING FOR NETWORK ROUTE", rgb(235, 190, 90));
+        serial_write("OLLAMA_WAITING_FOR_NETWORK_ROUTE\n");
+    }
+}
 static void ollama_render_model_list(void) {
     fb_progress(1, "OLLAMA API CONNECTED - MODEL CATALOG", rgb(95, 210, 160));
     fb_progress(2, "ARROWS + ENTER TO SELECT / KEYS 1-8", rgb(170, 205, 238));
@@ -2493,7 +2575,7 @@ static void network_poll(void) {
             router_mac_ready = 1;
             fb_progress(1, "NETWORK ROUTE: READY", rgb(95, 210, 160));
             network_icmp_ping_router();
-            network_ai_tcp_connect();
+            serial_write("NETWORK_ROUTE_READY_WAITING_FOR_AI_PROVIDER_SELECTION\n");
         }
         if (!dns_next_hop_mac_ready &&
             network_ip_equal(arp_sender_ip, dns_next_hop)) {
@@ -3953,8 +4035,12 @@ void _start(void) {
         framebuffer_active = 1;
         fb_show_boot_info();
         fb_progress_init();
-        console_message("AI AGENT RUNNING - WATCH STATUS ABOVE");
+        console_message("SELECT AI PROVIDER - LOCAL OLLAMA IS NOT THE DEFAULT");
         console_draw_prompt();
+        ai_provider_selection_active = 1;
+        ai_provider_selected_index = 0;
+        ai_provider_menu_redraw();
+        serial_write("AI_PROVIDER_MENU_READY count=6 default=NONE\n");
         serial_write("FRAMEBUFFER_CONSOLE_OK\n");
     } else {
         serial_write("FRAMEBUFFER_UNAVAILABLE\n");
