@@ -1563,7 +1563,7 @@ static void network_ai_advance_plan(void) {
             next_step->id, next_step->kind, next_step->description);
         serial_agent_progress("TASK_BLOCKED");
         if (audit_append(0u, AUDIT_EVENT_TASK_OUTCOME, next_step->id,
-                         "blocked-no-native-job-executor", AUDIT_STATUS_FAILURE,
+                         "blocked-no-native-job-executor", AUDIT_STATUS_REJECTED,
                          -2, 0, 0u) != AUDIT_OK) {
             serial_write("AI_AUDIT_OUTCOME_RECORD_FAILED\n");
         }
