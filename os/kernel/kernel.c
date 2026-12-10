@@ -887,9 +887,7 @@ static void network_poll(void) {
                     serial_write("DNS_RESPONSE_NO_A_RECORD\n");
                 }
             }
-        }
-    }
-    if (protocol == 6) {
+        } else if (protocol == 6) {
         uint16_t source_port, destination_port, tcp_payload_length;
         uint32_t sequence, acknowledgement;
         uint8_t flags;
