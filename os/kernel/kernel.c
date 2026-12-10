@@ -2076,7 +2076,7 @@ static int ollama_accept_task_result(void) {
     uint32_t length = 0;
     while (length < sizeof(result) && result[length]) ++length;
     if (!length || length >= sizeof(result)) {
-        serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=empty-or-unterminated-content\\n");
+        serial_write("AI_NATIVE_TASK_RESULT_REJECTED reason=empty-or-unterminated-content\n");
         return 0;
     }
     if (!agent_executor_store_result(&ai_active_job, result, length,
