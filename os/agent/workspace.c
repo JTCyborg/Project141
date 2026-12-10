@@ -154,6 +154,14 @@ int agent_workspace_replace(const char *path, const char *content, uint32_t size
     return 0;
 }
 
+int agent_workspace_path_valid(const char *path) {
+    if (path == 0) return 0;
+    uint32_t path_length = 0;
+    while (path[path_length] != 0 &&
+           path_length < AGENT_WORKSPACE_MAX_PATH) ++path_length;
+    return path_valid(path, path_length);
+}
+
 int agent_workspace_put(const char *path, const char *content, uint32_t size) {
     if (path == 0 || content == 0 || size > AGENT_WORKSPACE_MAX_FILE_SIZE)
         return 0;
