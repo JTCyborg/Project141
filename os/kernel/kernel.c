@@ -81,6 +81,8 @@ static void serial_u32(uint32_t value) {
 static void fb_agent_refresh(void);
 static void network_ai_tcp_connect(void);
 static void ollama_start_selected_model(void);
+static void ollama_model_menu_redraw(void);
+static void ollama_model_confirm(const char *input_method);
 static void fb_plan_step_render(uint32_t index, const char *status,
                                 const char *id, const char *kind);
 
