@@ -2629,6 +2629,13 @@ void _start(void) {
                 if (ahci_probe[j] != (uint8_t)ahci_expected[j])
                     ahci_marker_ok = 0;
             }
+            if (ahci_marker_ok) {
+                serial_write("AHCI_LBA7_READ_OK bytes=0x200 marker=1\\n");
+            } else {
+                serial_write("AHCI_LBA7_READ_UNMARKED read_code=");
+                serial_hex((uint64_t)(uint32_t)(-ahci_read_result));
+                serial_write(" marker=0 write_test=skipped\\n");
+            }
 #if defined(P141_ENABLE_AHCI_WRITE_TEST)
             /*
              * This code exists only in an explicitly requested test build.
