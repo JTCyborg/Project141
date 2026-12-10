@@ -161,6 +161,43 @@ class AgentApiTests(unittest.TestCase):
                          '{"summary":"ok","steps":[]}')
         self.assertEqual(result["choices"][0]["finish_reason"], "STOP")
 
+    def test_named_provider_profile_selection(self):
+        from unittest.mock import MagicMock
+        profiles = {
+            "DEFAULT": {"api_type": "openai-compatible", "model": "default-model",
+                        "base_url": "http://default.invalid/v1"},
+            "ANTHROPIC": {"api_type": "anthropic", "model": "claude-test",
+                          "base_url": "https://api.anthropic.test"},
+        }
+        captured = {}
+        def fake_urlopen(request, timeout=0):
+            captured["url"] = request.full_url
+            captured["headers"] = dict(request.header_items())
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "content": [{"type": "text", "text": '{"ok":true}'}],
+                "stop_reason": "end_turn",
+            }).encode()
+            return response
+        token = server.ACTIVE_PROVIDER_ID.set("ANTHROPIC")
+        try:
+            with patch.object(server, "_PROVIDER_PROFILES", profiles), \\
+                 patch.object(server, "_DEFAULT_PROVIDER_ID", "DEFAULT"), \\
+                 patch.object(server, "MODEL_API_TYPE", "openai-compatible"), \\
+                 patch.object(server, "MODEL_ENDPOINT", "http://default.invalid/v1/chat/completions"), \\
+                 patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+                result = server.call_model_provider({
+                    "model": "ignored-default-model", "temperature": 0.0,
+                    "max_tokens": 128, "messages": [
+                        {"role": "user", "content": "test"}]},
+                    timeout=3, max_response_bytes=4096)
+        finally:
+            server.ACTIVE_PROVIDER_ID.reset(token)
+        self.assertEqual(captured["url"], "https://api.anthropic.test/v1/messages")
+        self.assertEqual(captured["payload"]["model"], "claude-test")
+        self.assertEqual(result["choices"][0]["message"]["content"], '{"ok":true}')
+
     def test_source_inspection_uses_file_specific_guidance_and_verifies_quotes(self):
         import urllib.request
         from unittest.mock import MagicMock
