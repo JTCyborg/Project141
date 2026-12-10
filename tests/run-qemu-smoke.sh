@@ -214,4 +214,73 @@ run_case "ovmf-uefi-recovery" "recovery" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
     -drive "if=pflash,format=raw,file=$LOG_DIR/OVMF_VARS.fd"
 
+run_provider_console_test() {
+    local log="$LOG_DIR/provider-console.log"
+    local monitor="$LOG_DIR/provider-console.sock"
+    rm -f "$log" "$monitor"
+    qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
+        -display none -vga std -serial "file:$log" \
+        -monitor "unix:$monitor,server,nowait" -no-reboot -no-shutdown &
+    local qemu_pid=$!
+    local booted=0
+    for _ in $(seq 1 120); do
+        if grep -q "PROJECT141_BOOT_OK" "$log" 2>/dev/null; then
+            booted=1
+            break
+        fi
+        if ! kill -0 "$qemu_pid" 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    if [[ "$booted" != "1" ]]; then
+        kill "$qemu_pid" 2>/dev/null || true
+        wait "$qemu_pid" 2>/dev/null || true
+        echo "provider-console: kernel did not reach interactive boot" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    if ! python3 - "$monitor" <<'PY'
+import socket
+import sys
+import time
+
+path = sys.argv[1]
+connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+connection.settimeout(3)
+for attempt in range(50):
+    try:
+        connection.connect(path)
+        break
+    except OSError:
+        if attempt == 49:
+            raise
+        time.sleep(0.1)
+time.sleep(0.1)
+for key in ("a", "i", "spc", "p", "r", "o", "v", "i", "d", "e", "r",
+            "spc", "a", "n", "t", "h", "r", "o", "p", "i", "c"):
+    connection.sendall(("sendkey " + key + "\\n").encode("ascii"))
+    time.sleep(0.06)
+connection.sendall(b"sendkey ret\\n")
+time.sleep(0.2)
+connection.close()
+PY
+    then
+        kill "$qemu_pid" 2>/dev/null || true
+        wait "$qemu_pid" 2>/dev/null || true
+        echo "provider-console: failed to send keyboard input" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    sleep 0.4
+    kill "$qemu_pid" 2>/dev/null || true
+    wait "$qemu_pid" 2>/dev/null || true
+    if ! grep -q "AI_PROVIDER_SELECTED id=ANTHROPIC" "$log"; then
+        echo "provider-console: AI PROVIDER ANTHROPIC was not accepted" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    echo "provider-console: PASS (native keyboard command selected ANTHROPIC)"
+}
+
+run_provider_console_test
+
 echo "BIOS and UEFI smoke tests passed."
