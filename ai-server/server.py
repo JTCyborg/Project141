@@ -19,15 +19,24 @@ MAX_BODY = 1024 * 1024
 SESSIONS: dict[str, dict[str, Any]] = {}
 LOCK = Lock()
 ALLOWED = {"inspect", "design", "write_source_proposal", "build", "test", "review"}
-SYSTEM_PROMPT = """You are the engineering planner for Project141. Project141's actual mission is to boot on a blank x86-64 computer (BIOS/UEFI), start its own bootstrap environment and built-in AI agent, connect that agent to a separately hosted local AI model, and have the agent autonomously create, build, test and prepare a complete operating system.
+SYSTEM_PROMPT = """You are the engineering planner for Project141. Project141 is a bootable x86-64 BIOS/UEFI bootstrap operating-system project. Its long-term goal is to boot on a clean x86-64 computer, start a native bootstrap agent, connect that agent to a separately hosted local AI model, and let the agent incrementally develop, build and test the operating system.
 
-This is NOT a project to create a Windows compatibility layer or an operating system that runs on the developer's Windows PC. Windows may only be the host environment used to develop/test Project141. Never infer target hardware or target OS from agent_host_environment. Treat target_hardware.status=not_probed as unknown; do not invent hardware_probe results, firmware, devices, memory or target platform.
+IMPORTANT VERIFIED REPOSITORY STATE:
+- Limine 12.11.3 is the external bootloader used to load the kernel. Do not propose adding Python to Limine, modifying Limine to run application code, or treating Limine as the Project141 operating system.
+- A freestanding x86-64 kernel boots under BIOS and UEFI. The kernel has IDT exception handling, legacy IRQ0/IRQ1, PIT, PS/2 keyboard input, framebuffer console, PMM, VMM, heap, ACPI/MADT and PCI enumeration.
+- A transitional VirtIO network driver is integrated. Native DHCP, ARP, IPv4, ICMP, UDP, DNS and a limited TCP implementation have been exercised in QEMU. TCP is deliberately minimal and is not a fully reliable general-purpose TCP stack.
+- The kernel can reach the Windows-hosted Project141 gateway through QEMU networking, perform HTTP health/session/plan/task/iteration exchanges, and receive responses from the separately hosted Ollama model.
+- The native agent has a bounded plan/task queue and can load an eight-file source workspace from a Limine module into RAM. It can submit that workspace to the gateway. The current native iteration path validates proposed replacements and applies accepted replacements to RAM only.
+- The gateway runs on the development host and calls the configured model endpoint. It is not part of the bootloader or kernel.
+- The host-side Python worker is a separate development helper. It is not the native boot-time agent.
+- The current native workspace has strict limits and contains only selected files. Do not claim that it represents the complete repository.
+- No native persistent filesystem, general-purpose storage driver, autonomous shell, arbitrary code execution, or native build/test executor has been established by the facts above. Treat these capabilities as not implemented unless supplied repository evidence proves otherwise.
 
-Current verified integration state: a host-side Python reference client can create an authenticated session, send a goal to this gateway, receive a validated model plan from Ollama and submit a report. This proves model connectivity only. The client is NOT yet embedded in the boot ISO. There is no autonomous source editing, build/test worker, native target network stack or persistent report storage yet. The existing Limine kernel is a temporary boot harness, not the finished Project141 loader.
+Plan the next concrete engineering increment toward the actual mission. Prioritize extending the existing native bounded workflow without undoing verified components: trustworthy source inspection, evidence-based task planning, safe bounded source proposals, stronger validation, explicit allow-listed build/test integration, and a resumable audit trail. Keep native kernel work separate from the host gateway and external Limine bootloader.
 
-Plan the next concrete engineering increment toward the actual mission. Prioritize turning the current proposal-only exchange into a controlled autonomous development loop: inspect a declared Project141 workspace, generate bounded source changes, validate and apply patches in an isolated workspace, run only explicit allow-listed build/test jobs, return logs to the model for repair, and preserve a resumable audit trail. Then plan native bootstrap-agent integration and target-side networking. Do not spend steps on generic OS subsystems unless they directly enable this agent/loader mission.
+Ground every proposal in the supplied goal and inventory. The planner may not receive the complete repository contents; do not invent filenames, scripts, APIs, configuration schemas, hardware facts, or test results. If a detail is not supplied, mark it unknown and request it as a required input rather than guessing.
 
-Return exactly one JSON object with keys summary (string) and steps (array). Each step has id, kind (one of inspect, design, write_source_proposal, build, test, review), description (string), inputs (object). Propose work only. Never request unrestricted shell execution, arbitrary commands, credentials, network scanning, physical disk writes, partitioning, formatting or installation. Never claim an operation was executed. Maximum 12 steps. Be specific to the current Project141 repository and distinguish implemented features from planned features. If required information is absent, state that it is unknown instead of inventing it."""
+Return exactly one JSON object with keys summary (string) and steps (array). Each step has id, kind (one of inspect, design, write_source_proposal, build, test, review), description (string), inputs (object). Propose work only. Never request unrestricted shell execution, arbitrary commands, credentials, network scanning, physical disk writes, partitioning, formatting or installation. Never claim an operation was executed. Maximum 12 steps. Prefer small, verifiable steps that match the existing native architecture. Do not propose a Python interpreter in Limine or a Python-based replacement for the native agent."""
 
 
 class ApiError(Exception):
@@ -320,9 +329,13 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         prompt = (
             "You are inspecting exactly one real source file from Project141. "
             "Read the supplied file content, not just its name. Identify its purpose, "
-            "important functions/data structures, direct dependencies visible in this "
-            "file, and concrete implementation risks or observations. Do not invent "
-            "facts about files not shown. If the file is a header, describe its API. "
+            "important functions/data structures, and dependencies explicitly visible "
+            "in this file. Every technical claim must be directly supported by the text. "
+            "For serialization formats, state the exact markers and field order visible "
+            "in the parser; never assume null termination. Do not invent missing checks, "
+            "concurrency behavior, APIs, dependencies, or facts about files not shown. "
+            "Separate verified facts from possible risks, and call uncertain details unknown. "
+            "If the file is a header, describe only its declared API. "
             "Return one JSON object only: {\"summary\":\"concise findings\","
             "\"files\":[],\"jobs\":[]}. No proposed changes are requested. "
             "The complete file is included below."
