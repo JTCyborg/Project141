@@ -764,6 +764,14 @@ class Handler(BaseHTTPRequestHandler):
             print(f"project141-ai-server: CLIENT_DISCONNECTED path={self.path} "
                   f"detail={exc}", flush=True)
             return
+        except Exception as exc:
+            print(f"project141-ai-server: INTERNAL_ERROR path={self.path} "
+                  f"type={type(exc).__name__} detail={exc}", flush=True)
+            try:
+                self.send_json(502, {"error": "internal_server_error"})
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                print(f"project141-ai-server: CLIENT_DISCONNECTED path={self.path} "
+                      "while_reporting_internal_error", flush=True)
 
 
 def main() -> None:
