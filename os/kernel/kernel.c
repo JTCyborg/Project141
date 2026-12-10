@@ -2589,7 +2589,8 @@ void _start(void) {
     }
 
     if (pci_info->has_ahci_controller) {
-        int ahci_result = ahci_init(&pci_info->first_ahci_controller);
+        int ahci_result = ahci_init(&pci_info->first_ahci_controller,
+                                    hhdm_request.response->offset);
         if (ahci_result == 0) {
             const struct ahci_controller_info *ahci = ahci_get_info();
             serial_write("AHCI_READY version=");
