@@ -236,7 +236,7 @@ class AgentApiTests(unittest.TestCase):
 
         manifest = [{"path": "os/agent/agent.c",
                      "content": "void agent_example(void) { }"}]
-        goal = ("Propose implementation and design decisions for a RAM audit trail. "
+        goal = ("Propose implementation for a packet parser. "
                 "The task context discusses design constraints.")
         with patch.object(server, "model_inspect_manifest",
                           side_effect=AssertionError("proposal must not run inspection")) as inspect_mock:
@@ -248,6 +248,67 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(result["summary"], "Prepared a bounded source proposal")
         self.assertIn("void agent_example(void) { }",
                       payloads[0]["messages"][1]["content"])
+
+    def test_audit_source_proposal_uses_compact_prompt_and_requires_both_files(self):
+        from unittest.mock import MagicMock
+
+        payloads = []
+        response_value = {
+            "summary": "Prepared bounded RAM audit module",
+            "files": [
+                {"path": "os/agent/audit.h", "content": "#ifndef AUDIT_H\n#define AUDIT_H\n#endif\n"},
+                {"path": "os/agent/audit.c", "content": '#include "audit.h"\n'},
+            ],
+            "jobs": [],
+        }
+
+        def fake_urlopen(request, timeout=0):
+            payloads.append(json.loads(request.data.decode("utf-8")))
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "choices": [{"message": {"content": json.dumps(response_value)}}]
+            }).encode("utf-8")
+            return response
+
+        manifest = [
+            {"path": "os/agent/agent.h", "content": "void agent_plan_reset(void);"},
+            {"path": "os/agent/workspace.h", "content": "int agent_workspace_put(void);"},
+            {"path": "os/agent/agent.c", "content": "A" * 10000},
+            {"path": "os/net/tcp.c", "content": "B" * 10000},
+        ]
+        goal = "Propose C source code for a RAM-only audit trail."
+        with patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            result = server.model_iteration(
+                goal, {"architecture": "x86_64"}, manifest, "write_source_proposal")
+
+        self.assertEqual({item["path"] for item in result["files"]},
+                         {"os/agent/audit.h", "os/agent/audit.c"})
+        user_prompt = payloads[0]["messages"][1]["content"]
+        self.assertIn("os/agent/agent.h", user_prompt)
+        self.assertIn("os/agent/workspace.h", user_prompt)
+        self.assertNotIn("A" * 100, user_prompt)
+        self.assertNotIn("os/net/tcp.c", user_prompt)
+        self.assertIn("24 records", payloads[0]["messages"][0]["content"])
+
+    def test_audit_source_proposal_rejects_empty_model_output(self):
+        from unittest.mock import MagicMock
+
+        def fake_urlopen(request, timeout=0):
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "choices": [{"message": {"content": json.dumps({
+                    "summary": "Only inventory", "files": [], "jobs": []
+                })}}]
+            }).encode("utf-8")
+            return response
+
+        with patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            with self.assertRaisesRegex(
+                    server.ApiError, "source_proposal_missing_required_files_or_has_jobs"):
+                server.model_iteration(
+                    "Propose a RAM audit trail", {"architecture": "x86_64"},
+                    [{"path": "os/agent/agent.h", "content": "void f(void);"}],
+                    "write_source_proposal")
 
     def test_iteration_unexpected_model_error_returns_502(self):
         status, session = self.post("/v1/sessions",
