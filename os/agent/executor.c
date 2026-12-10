@@ -136,7 +136,7 @@ int agent_executor_store_result(const struct agent_executor_job *job,
             break;
         }
     }
-    static const char separator[] = "\\n\\n===== TASK ";
+    static const char separator[] = "\n\n===== TASK ";
     for (uint32_t j = 0; separator[j]; ++j) {
         if (used + 1u >= sizeof(combined)) return 0;
         combined[used++] = separator[j];
@@ -145,7 +145,7 @@ int agent_executor_store_result(const struct agent_executor_job *job,
         if (used + 1u >= sizeof(combined)) return 0;
         combined[used++] = job->step->id[j];
     }
-    static const char middle[] = " =====\\n";
+    static const char middle[] = " =====\n";
     for (uint32_t j = 0; middle[j]; ++j) {
         if (used + 1u >= sizeof(combined)) return 0;
         combined[used++] = middle[j];
