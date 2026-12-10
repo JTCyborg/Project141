@@ -2187,13 +2187,20 @@ static void ai_provider_menu_redraw(void) {
     static const char *auth_names[] = {
         "NONE", "BEARER TOKEN", "QUERY API KEY", "ANTHROPIC API KEY"
     };
+    ai_connections_init();
     if (!framebuffer_active) return;
-    fb_progress(1, "AI CONNECTIONS - PROVIDER CATALOG", rgb(235, 190, 90));
-    fb_progress(2, "UP/DOWN SELECT  ENTER CONNECT  ESC CLOSE", rgb(170, 205, 238));
-    for (uint32_t i = 0; i < P141_AI_PROVIDER_COUNT; ++i) {
-        char line[112]; uint32_t n = 0;
+    fb_progress(1, "AI CONNECTIONS - EDITABLE PROVIDER PROFILES",
+                rgb(235, 190, 90));
+    fb_progress(2, "UP/DOWN SELECT  E EDIT  ENTER CONNECT  ESC BACK",
+                rgb(170, 205, 238));
+    for (uint32_t i = 0u; i < P141_AI_PROVIDER_COUNT; ++i) {
+        char line[112];
+        uint32_t n = 0u;
         line[n++] = (i == ai_provider_selected_index) ? '>' : ' ';
-        line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
+        line[n++] = ' ';
+        line[n++] = (char)('1' + i);
+        line[n++] = '.';
+        line[n++] = ' ';
         const char *name = ai_provider_names[i];
         while (*name && n + 1u < sizeof(line)) line[n++] = *name++;
         line[n] = 0;
@@ -2201,40 +2208,58 @@ static void ai_provider_menu_redraw(void) {
             ? rgb(95, 210, 160) : rgb(170, 205, 238));
     }
 
-    const struct p141_ai_provider_definition *profile =
+    const struct p141_ai_provider_definition *definition =
         p141_ai_provider_get((enum p141_ai_provider_id)ai_provider_selected_index);
-    if (profile) {
-        char line[256]; uint32_t n = 0;
+    const struct p141_ai_connection *connection =
+        &ai_connections[ai_provider_selected_index];
+    if (definition) {
+        char line[256];
+        uint32_t n = 0u;
         line[0] = 0;
         fb_append_text(line, sizeof(line), &n, "SERVER: ");
-        fb_append_text(line, sizeof(line), &n, profile->default_host);
+        fb_append_text(line, sizeof(line), &n, connection->host);
         fb_append_text(line, sizeof(line), &n, ":");
-        fb_append_u32(line, sizeof(line), &n, profile->default_port);
+        fb_append_u32(line, sizeof(line), &n, connection->port);
         fb_progress(10, line, rgb(170, 205, 238));
 
-        n = 0; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "AUTH: ");
+        n = 0u; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "MODEL: ");
+        fb_append_text(line, sizeof(line), &n, connection->model);
+        fb_append_text(line, sizeof(line), &n, "   KEY: ");
         fb_append_text(line, sizeof(line), &n,
-            (uint32_t)profile->auth < 4u ? auth_names[profile->auth] : "UNKNOWN");
-        fb_append_text(line, sizeof(line), &n, "   TRANSPORT: ");
-        fb_append_text(line, sizeof(line), &n,
-            profile->tls_required ? "HTTPS/TLS REQUIRED" : "HTTP");
+            definition->auth == P141_AI_AUTH_NONE ? "NOT REQUIRED" :
+            (connection->api_key[0] ? "SET (HIDDEN)" : "NOT SET"));
         fb_progress(11, line, rgb(170, 205, 238));
 
-        n = 0; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "MODEL CATALOG: ");
-        fb_append_text(line, sizeof(line), &n, profile->models_path);
+        n = 0u; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "AUTH: ");
+        fb_append_text(line, sizeof(line), &n,
+            (uint32_t)definition->auth < 4u ? auth_names[definition->auth] : "UNKNOWN");
+        fb_append_text(line, sizeof(line), &n, "   TLS: ");
+        fb_append_text(line, sizeof(line), &n,
+            definition->tls_required ? "REQUIRED" : "NOT REQUIRED");
         fb_progress(12, line, rgb(170, 205, 238));
 
-        n = 0; line[0] = 0;
-        fb_append_text(line, sizeof(line), &n, "CHAT API: ");
-        fb_append_text(line, sizeof(line), &n, profile->chat_path);
+        n = 0u; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "MODEL CATALOG: ");
+        fb_append_text(line, sizeof(line), &n, definition->models_path);
         fb_progress(13, line, rgb(170, 205, 238));
-    }
-    fb_progress(14, "CLOUD TLS IS NOT YET AVAILABLE; NO CLOUD REQUEST IS SENT",
-                rgb(235, 190, 90));
-}
 
+        n = 0u; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "CHAT API: ");
+        fb_append_text(line, sizeof(line), &n, definition->chat_path);
+        fb_progress(14, line, rgb(170, 205, 238));
+    }
+    if (ai_connection_edit_mode) {
+        fb_progress(15, "EDIT FIELD: UP/DOWN CHOOSE  ENTER TYPE VALUE",
+                    rgb(95, 210, 160));
+        fb_progress(16, ai_connection_field_name(ai_connection_edit_field),
+                    rgb(235, 190, 90));
+    } else {
+        fb_progress(15, "PROFILE VALUES ARE RAM-ONLY UNTIL ENCRYPTED STORAGE EXISTS",
+                    rgb(235, 190, 90));
+    }
+}
 static void ai_provider_confirm(const char *input_method) {
     static const char *ids[6] = {
         "OLLAMA", "GEMINI", "GROQ", "OPENROUTER", "OPENAI", "ANTHROPIC"
