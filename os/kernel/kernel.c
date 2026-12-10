@@ -1251,6 +1251,72 @@ static void network_ai_tcp_connect(void) {
     if (result > 0) ai_tcp_syn_sent = 1;
 }
 
+/* Complete a received proposal/inspection and request the next supported step. */
+static void network_ai_advance_plan(void) {
+    if (!agent_plan_complete(ai_selected_step_index, 1)) {
+        serial_write("AI_AGENT_STEP_COMPLETION_FAILED\n");
+        return;
+    }
+    serial_write("AI_AGENT_STEP_COMPLETED index=");
+    serial_hex(ai_selected_step_index + 1u);
+    serial_write(" id=");
+    serial_write(ai_plan_steps[ai_selected_step_index].id);
+    serial_write("\n");
+
+    uint32_t next_index = 0;
+    const struct agent_plan_step *next_step = 0;
+    int claim = agent_plan_claim_next(&next_index, &next_step);
+    if (claim == 0) {
+        serial_write("AI_PLAN_ALL_SUPPORTED_STEPS_COMPLETED\n");
+        return;
+    }
+    if (claim < 0 || next_step == 0) {
+        serial_write("AI_AGENT_NEXT_STEP_CLAIM_FAILED\n");
+        return;
+    }
+
+    ai_selected_step_index = next_index;
+    serial_write("AI_AGENT_TASK_SELECTED index=");
+    serial_hex(next_index + 1u);
+    serial_write(" id=");
+    serial_write(next_step->id);
+    serial_write(" kind=");
+    serial_write(next_step->kind);
+    serial_write("\n");
+
+    /* No native build/test executor exists yet. Keep such a step claimed. */
+    if (network_text_equal(next_step->kind, "build") ||
+        network_text_equal(next_step->kind, "test")) {
+        serial_write("AI_AGENT_STEP_BLOCKED_NO_NATIVE_JOB_EXECUTOR kind=");
+        serial_write(next_step->kind);
+        serial_write("\n");
+        return;
+    }
+
+    ai_task_requested = 0;
+    ai_task_received = 0;
+    ai_iteration_requested = 0;
+    ai_iteration_received = 0;
+    ai_iteration_file_count = 0;
+    for (uint32_t i = 0; i < sizeof(ai_task_id); ++i) ai_task_id[i] = 0;
+    for (uint32_t i = 0; i < sizeof(ai_task_kind); ++i) ai_task_kind[i] = 0;
+    for (uint32_t i = 0; i < sizeof(ai_task_objective); ++i) ai_task_objective[i] = 0;
+    for (uint32_t i = 0; i < sizeof(ai_task_context); ++i) ai_task_context[i] = 0;
+    for (uint32_t i = 0; i < sizeof(ai_iteration_summary); ++i)
+        ai_iteration_summary[i] = 0;
+
+    ai_tcp_stage = 3;
+    ai_tcp_connected = 0;
+    ai_tcp_syn_sent = 0;
+    ai_tcp_local_port = (uint16_t)(49157u + next_index);
+    ai_tcp_remote_sequence = 0;
+    ai_tcp_local_sequence = 0x14100010u + (next_index * 0x100u);
+    ai_http_response_length = 0;
+    for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+        ai_http_response[i] = 0;
+    network_ai_tcp_connect();
+}
+
 static void network_dns_query(void) {
     static const uint8_t query[] = {
         0x01,0x41, 0x01,0x00, 0x00,0x01, 0x00,0x00,
@@ -1775,6 +1841,9 @@ static void network_poll(void) {
                         for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
                             ai_http_response[i] = 0;
                         network_ai_tcp_connect();
+                    } else if ((flags & NETWORK_TCP_FIN) != 0 &&
+                               ai_tcp_stage == 4 && ai_iteration_received) {
+                        network_ai_advance_plan();
                     } else if ((flags & NETWORK_TCP_FIN) != 0 &&
                                ai_tcp_stage == 3 && !ai_task_received) {
                         int response_complete = network_http_response_complete(
