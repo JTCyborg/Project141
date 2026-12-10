@@ -92,6 +92,8 @@ static void ai_connections_init(void);
 static uint8_t ai_connection_field_count(void);
 static const char *ai_connection_field_name(uint8_t field);
 static void ai_connection_value_redraw(void);
+static void ai_connection_value_begin(void);
+static void ai_connection_screen_clear(void);
 static int ai_connection_value_apply(void);
 static void fb_plan_step_render(uint32_t index, const char *status,
                                 const char *id, const char *kind);
@@ -2176,15 +2178,6 @@ static int ollama_parse_model_list(void) {
     }
     return ollama_model_count != 0;
 }
-
-static const char *ai_provider_names[6] = {
-    "OLLAMA - LOCAL SERVER",
-    "GEMINI - AI STUDIO FREE TIER",
-    "GROQ - FREE DEVELOPER TIER",
-    "OPENROUTER - FREE MODELS",
-    "OPENAI - API",
-    "ANTHROPIC - API"
-};
 
 static void ai_connections_init(void) {
     if (ai_connections_initialized) return;
