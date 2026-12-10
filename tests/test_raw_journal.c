@@ -5,7 +5,8 @@
 
 #define DISK_SECTORS 128u
 static uint8_t disk[DISK_SECTORS][512];
-static int reads, writes, flushes;\nstatic int fail_write_lba=-1;
+static int reads, writes, flushes;
+static int fail_write_lba=-1;
 static int rd(void *ctx,uint64_t lba,uint8_t *out) {
     (void)ctx; ++reads; if(lba>=DISK_SECTORS)return -1;
     memcpy(out,disk[lba],512); return 0;
