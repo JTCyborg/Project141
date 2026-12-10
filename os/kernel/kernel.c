@@ -593,7 +593,7 @@ static uint8_t ai_task_requested;
 static uint8_t ai_task_received;
 static uint8_t ai_iteration_requested;
 static uint8_t ai_iteration_received;
-static char ai_iteration_summary[512];
+static char ai_iteration_summary[4096];
 static uint32_t ai_iteration_file_count;
 struct ai_iteration_proposal_file {
     char path[AGENT_WORKSPACE_MAX_PATH];
