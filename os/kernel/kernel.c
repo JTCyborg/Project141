@@ -647,7 +647,16 @@ static void fb_progress(uint32_t row, const char *message, uint32_t color) {
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
     fb_fill(24u * fb.scale, y - 3u * fb.scale,
             fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
-    fb_text(24u * fb.scale, y, message, color);
+    char visible[256];
+    uint64_t max_chars = (fb.width - 48u * fb.scale) / (6u * fb.scale);
+    if (max_chars >= sizeof(visible)) max_chars = sizeof(visible) - 1u;
+    uint64_t count = 0;
+    while (message[count] != 0 && count < max_chars) {
+        visible[count] = message[count];
+        ++count;
+    }
+    visible[count] = 0;
+    fb_text(24u * fb.scale, y, visible, color);
 }
 
 static void fb_append_text(char *out, uint32_t capacity, uint32_t *used,
@@ -685,6 +694,22 @@ static void fb_plan_step_render(uint32_t index, const char *status,
     fb_append_text(line, sizeof(line), &used, " - ");
     fb_append_text(line, sizeof(line), &used, id);
     fb_progress(7u + index, line, color);
+    if (status[0] != 'P') {
+        char current[96];
+        uint32_t current_used = 0;
+        current[0] = 0;
+        fb_append_text(current, sizeof(current), &current_used, "CURRENT: ");
+        fb_append_u32(current, sizeof(current), &current_used, index + 1u);
+        fb_append_text(current, sizeof(current), &current_used, "/");
+        fb_append_u32(current, sizeof(current), &current_used, agent_plan_count());
+        fb_append_text(current, sizeof(current), &current_used, " ");
+        if (status[0] == 'D') fb_append_text(current, sizeof(current), &current_used, "DONE - ");
+        else if (status[0] == 'R') fb_append_text(current, sizeof(current), &current_used, "RUNNING - ");
+        else if (status[0] == 'B') fb_append_text(current, sizeof(current), &current_used, "BLOCKED - ");
+        else if (status[0] == 'F') fb_append_text(current, sizeof(current), &current_used, "FAILED - ");
+        fb_append_text(current, sizeof(current), &current_used, kind);
+        fb_progress(19, current, color);
+    }
 }
 
 static void fb_agent_refresh(void) {
