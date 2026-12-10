@@ -80,8 +80,8 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
-    if ! grep -q "AHCI_PORT" "$log"; then
-        echo "$name: AHCI SATA disk was not identified" >&2
+    if ! grep -Eq 'AHCI_PORT .*identified=0x0*1 sectors=0x0*[1-9A-Fa-f][0-9A-Fa-f]*' "$log"; then
+        echo "$name: AHCI SATA IDENTIFY did not return a nonzero capacity" >&2
         cat "$log" >&2 || true
         return 1
     fi
@@ -145,6 +145,7 @@ run_case() {
         cat "$log" >&2 || true
         return 1
     fi
+    grep -E 'VIRTIO_BLOCK_READY|VIRTIO_BLOCK_LBA0_READ_OK|AHCI_READY|AHCI_PORT' "$log" || true
     echo "$name: PASS"
 }
 
