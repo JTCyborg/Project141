@@ -426,9 +426,23 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "invalid_content_length") from exc
         if size <= 0 or size > MAX_BODY:
             raise ApiError(413, "request_body_size_invalid")
+        raw = self.rfile.read(size)
+        if len(raw) != size:
+            print(f"project141-ai-server: REQUEST_BODY_TRUNCATED path={self.path} "
+                  f"received={len(raw)} expected={size}", flush=True)
+            raise ApiError(400, "request_body_truncated")
         try:
-            value = json.loads(self.rfile.read(size).decode("utf-8"))
-        except (UnicodeDecodeError, ValueError) as exc:
+            decoded = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            print(f"project141-ai-server: REQUEST_BODY_INVALID_UTF8 path={self.path} "
+                  f"offset={exc.start} bytes={len(raw)} expected={size}", flush=True)
+            raise ApiError(400, "invalid_utf8") from exc
+        try:
+            value = json.loads(decoded)
+        except json.JSONDecodeError as exc:
+            print(f"project141-ai-server: REQUEST_BODY_INVALID_JSON path={self.path} "
+                  f"offset={exc.pos} line={exc.lineno} column={exc.colno} "
+                  f"bytes={len(raw)} expected={size} reason={exc.msg}", flush=True)
             raise ApiError(400, "invalid_json") from exc
         if not isinstance(value, dict):
             raise ApiError(400, "request_must_be_an_object")
