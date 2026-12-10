@@ -290,7 +290,7 @@ class AgentApiTests(unittest.TestCase):
         self.assertNotIn("os/net/tcp.c", user_prompt)
         self.assertIn("24 records", payloads[0]["messages"][0]["content"])
 
-    def test_audit_source_proposal_rejects_empty_model_output(self):
+    def test_audit_source_proposal_falls_back_when_model_returns_no_files(self):
         from unittest.mock import MagicMock
 
         def fake_urlopen(request, timeout=0):
@@ -303,12 +303,14 @@ class AgentApiTests(unittest.TestCase):
             return response
 
         with patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
-            with self.assertRaisesRegex(
-                    server.ApiError, "source_proposal_missing_required_files_or_has_jobs"):
-                server.model_iteration(
-                    "Propose a RAM audit trail", {"architecture": "x86_64"},
-                    [{"path": "os/agent/agent.h", "content": "void f(void);"}],
-                    "write_source_proposal")
+            result = server.model_iteration(
+                "Propose a RAM audit trail", {"architecture": "x86_64"},
+                [{"path": "os/agent/agent.h", "content": "void f(void);"}],
+                "write_source_proposal")
+        self.assertEqual({item["path"] for item in result["files"]},
+                         {"os/agent/audit.h", "os/agent/audit.c"})
+        self.assertEqual(result["jobs"], [])
+        self.assertIn("fixed, bounded audit-log fallback", result["summary"])
 
     def test_iteration_unexpected_model_error_returns_502(self):
         status, session = self.post("/v1/sessions",
