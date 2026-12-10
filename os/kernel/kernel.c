@@ -814,28 +814,28 @@ static void network_poll(void) {
             serial_ipv4(source_ip);
             serial_write("\n");
         } else if (protocol == 17) {
-        uint16_t source_port, destination_port, udp_payload_length;
-        const uint8_t *udp_payload;
-        if (network_udp_process(source_ip, destination_ip, ip_payload,
-                                ip_payload_length, &source_port,
-                                &destination_port, &udp_payload,
-                                &udp_payload_length) &&
-            source_port == 53 && destination_port == 53000) {
-            int dns_result = network_dns_parse_a(udp_payload,
-                                                  udp_payload_length,
-                                                  0x0141,
-                                                  dns_resolved_address);
-            if (dns_result > 0) {
-                dns_name_resolved = 1;
-                serial_write("DNS_A_RECORD example.com=");
-                serial_ipv4(dns_resolved_address);
-                serial_write("\n");
-            } else if (dns_result < 0) {
-                serial_write("DNS_RESPONSE_INVALID\\n");
-            } else {
-                serial_write("DNS_RESPONSE_NO_A_RECORD\\n");
+            uint16_t source_port, destination_port, udp_payload_length;
+            const uint8_t *udp_payload;
+            if (network_udp_process(source_ip, destination_ip, ip_payload,
+                                    ip_payload_length, &source_port,
+                                    &destination_port, &udp_payload,
+                                    &udp_payload_length) &&
+                source_port == 53 && destination_port == 53000) {
+                int dns_result = network_dns_parse_a(udp_payload,
+                                                      udp_payload_length,
+                                                      0x0141,
+                                                      dns_resolved_address);
+                if (dns_result > 0 && !dns_name_resolved) {
+                    dns_name_resolved = 1;
+                    serial_write("DNS_A_RECORD example.com=");
+                    serial_ipv4(dns_resolved_address);
+                    serial_write("\n");
+                } else if (dns_result < 0) {
+                    serial_write("DNS_RESPONSE_INVALID\n");
+                } else if (dns_result == 0) {
+                    serial_write("DNS_RESPONSE_NO_A_RECORD\n");
+                }
             }
-        }
         }
     }
     if (network_rx_packets <= 16) {
