@@ -257,9 +257,9 @@ for attempt in range(50):
 time.sleep(0.1)
 for key in ("a", "i", "spc", "p", "r", "o", "v", "i", "d", "e", "r",
             "spc", "a", "n", "t", "h", "r", "o", "p", "i", "c"):
-    connection.sendall(("sendkey " + key + "\\n").encode("ascii"))
+    connection.sendall(("sendkey " + key + "\n").encode("ascii"))
     time.sleep(0.06)
-connection.sendall(b"sendkey ret\\n")
+connection.sendall(b"sendkey ret\n")
 time.sleep(0.2)
 connection.close()
 PY
