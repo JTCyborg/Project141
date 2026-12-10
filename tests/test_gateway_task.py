@@ -74,5 +74,68 @@ class TaskValidationTests(unittest.TestCase):
         self.assertEqual(task["required_inputs"], [])
 
 
+
+    def test_deterministic_audit_proposal_compiles_and_obeys_bounds(self):
+        import shutil
+        import subprocess
+        import tempfile
+
+        proposal = gateway.deterministic_audit_source_proposal()
+        self.assertEqual(
+            {item["path"] for item in proposal["files"]},
+            {"os/agent/audit.h", "os/agent/audit.c"},
+        )
+        self.assertEqual(proposal["jobs"], [])
+        self.assertTrue(all(len(item["content"].encode("utf-8")) < 8192
+                            for item in proposal["files"]))
+        compiler = shutil.which("cc")
+        self.assertIsNotNone(compiler)
+        harness = r\"\"\"#include \"audit.h\"
+#include <stdint.h>
+int main(void) {
+    struct audit_record record;
+    const uint8_t payload[3] = {1u, 2u, 3u};
+    uint32_t index;
+    audit_reset();
+    if (audit_count() != 0u) return 1;
+    if (audit_append(100u, AUDIT_EVENT_SOURCE_FINDING, \"task-1\", \"tcp.h:L6\",
+                     AUDIT_STATUS_SUCCESS, 0, payload, 3u) != AUDIT_OK) return 2;
+    if (audit_count() != 1u) return 3;
+    if (audit_read(0u, &record) != AUDIT_OK) return 4;
+    if (record.sequence != 1u || record.timestamp != 100u ||
+        record.content_length != 3u || record.content_hash == 0u ||
+        record.content[2] != 3u) return 5;
+    if (audit_read(1u, &record) != AUDIT_ERROR_RANGE) return 6;
+    if (audit_append(101u, AUDIT_EVENT_TASK_IDENTITY, 0, \"bad\",
+                     AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_ERROR_INVALID) return 7;
+    if (audit_count() != 1u) return 8;
+    for (index = 1u; index < AUDIT_MAX_RECORDS; ++index) {
+        if (audit_append(100u + index, AUDIT_EVENT_TEST_OUTCOME, \"task\",
+                         \"test\", AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_OK) return 9;
+    }
+    if (audit_count() != AUDIT_MAX_RECORDS) return 10;
+    if (audit_append(999u, AUDIT_EVENT_TEST_OUTCOME, \"overflow\", \"test\",
+                     AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_ERROR_FULL) return 11;
+    if (audit_read(0u, &record) != AUDIT_OK || record.sequence != 1u) return 12;
+    return 0;
+}
+\"\"\"
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            for item in proposal["files"]:
+                (root / pathlib.Path(item["path"]).name).write_text(
+                    item["content"], encoding="utf-8"
+                )
+            (root / "audit_test.c").write_text(harness, encoding="utf-8")
+            executable = root / "audit_test"
+            subprocess.run(
+                [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                 "-I", str(root), str(root / "audit_test.c"),
+                 str(root / "audit.c"), "-o", str(executable)],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run([str(executable)], check=True, capture_output=True, text=True)
+
+
 if __name__ == "__main__":
     unittest.main()
