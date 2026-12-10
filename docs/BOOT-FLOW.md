@@ -1,65 +1,63 @@
-# Project141 boot and autonomous OS creation flow
+# Project141 boot and agent flow
 
-## Intended end-to-end lifecycle
+## Intended runtime flow
 
     POWER_ON
       -> BIOS_OR_UEFI
-      -> PROJECT141_BOOTSTRAP
-      -> HARDWARE_INVENTORY
-      -> NETWORK_READY
-      -> AGENT_STARTED
-      -> SERVER_SESSION
-      -> MODEL_PLANNING
-      -> SOURCE_PATCH_PROPOSAL
-      -> PATCH_VALIDATION
-      -> ISOLATED_BUILD
-      -> QEMU_TEST
-      -> FAILURE_FEEDBACK_OR_PASS
-      -> SIGNED_ARTIFACT
-      -> TARGET_ARTIFACT_VERIFICATION
-      -> INSTALL_PREVIEW
-      -> USER_APPROVAL_FOR_EXACT_DEVICE
-      -> INSTALL_AND_VERIFY
-      -> FIRST_BOOT_HEALTH_REPORT
+      -> PROJECT141_BOOT
+      -> HARDWARE_AND_DISK_INVENTORY
+      -> VIRTIO_NETWORK_READY
+      -> DHCP_AND_ROUTING
+      -> DIRECT_OLLAMA_HTTP_CONNECTION
+      -> MODEL_CATALOG
+      -> SELECT_MODEL
+      -> NATIVE_AGENT_TASK
+      -> MODEL_INFERENCE
+      -> RESPONSE_VALIDATION
+      -> WORKSPACE_CHANGE_PROPOSAL
+      -> NATIVE_POLICY_CHECK
+      -> ALLOW_LISTED_BUILD_AND_TEST
+      -> AUDIT_AND_CHECKPOINT
+      -> NEXT_TASK_OR_RECOVERY
 
-The target agent is part of the bootstrap and is not launched by the OS being
-created. The AI model and build orchestration run on a separate local-network
-server. The target initiates the connection.
+The native agent remains in Project141. The external model server supplies
+inference only. It does not run the agent or own the workspace.
 
-## Current development bridge
+## Current verified point
 
-The current image uses upstream Limine v12.11.3 to exercise x86-64 legacy BIOS
-and UEFI boot paths through one ELF kernel. This is temporary boot infrastructure.
-It does not yet start the native agent or provide target-side networking.
+The current QEMU test confirms that the booted kernel initializes the VirtIO
+network device, obtains network configuration, establishes a TCP connection to
+the Ollama server and retrieves the model catalog through `GET /api/tags`.
+The kernel displays/logs the model names and accepts `MODEL N` as a
+RAM-only selection command.
 
-The first working integration is host-side: Python reference agent,
-authenticated protocol v1 sessions, a configurable OpenAI-compatible model
-endpoint and validated proposal-only plans. This tests the server contract
-before porting it into the freestanding bootstrap.
+The next unverified step is sending a prompt to the selected model through
+Ollama `POST /api/chat` and parsing the non-streaming response.
 
-## Failure and safety behavior
+## Recovery and safety
 
-- If the network or model server is unavailable, remain in bootstrap diagnostics
-  and allow retry; do not begin destructive installation.
-- Invalid protocol versions, credentials, signatures or schemas fail closed.
-- Model-generated plans and source changes are proposals until validated.
-- Build/test failures are returned to the model with bounded logs and a
-  checkpoint; the development loop must not silently mark them as success.
-- A failed OS first boot returns to the independent bootstrap/recovery path.
-- Disk writes require a user approval token bound to the exact device identity
-  and plan digest. No disk is selected implicitly.
+- If the network or model server is unavailable, preserve the workspace,
+  journals and current task state; allow retry or local recovery.
+- Do not interpret model output as executable authority.
+- Validate all proposed source changes before applying them.
+- Build/test operations must be native, bounded and allow-listed.
+- Do not format or overwrite disks during inventory, boot or network tests.
+- Disk writes and installation require explicit approval for the exact device
+  and operation.
+- A failed OS boot must return to the independent Project141 environment.
 
 ## Test matrix
 
 | Capability | Host tests | QEMU | Physical target |
 |---|---|---|---|
-| Agent API session and auth | Required | Later | Later |
-| Local model request/response | Required | Later | Later |
-| BIOS/UEFI bootstrap | N/A | Required | Required |
-| Native agent network | N/A | Required | Required |
-| Patch/build/test loop | Required | Required | Later |
-| Signed artifact verification | Required | Required | Required |
-| Disk authorization and recovery | Required | Required | Required |
+| Kernel BIOS/UEFI boot | N/A | Verified | Not yet |
+| VirtIO network + DHCP | N/A | Verified | Not yet |
+| Direct Ollama model catalog | N/A | Verified | Not yet |
+| Ollama chat inference | Parser/request tests pending | Not yet | Not yet |
+| Native agent response loop | Required | Not yet | Not yet |
+| Workspace patch validation | Required | Not yet | Not yet |
+| Native build/test executor | Required | Not yet | Not yet |
+| Recovery after network loss | Required | Not yet | Not yet |
+| Disk authorization and install | Required | Not yet | Not yet |
 
-Passing host tests does not prove that the booted target can connect to the server.
-Passing QEMU does not prove physical hardware compatibility.
+A successful QEMU test does not prove physical-hardware compatibility.
