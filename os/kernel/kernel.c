@@ -78,6 +78,10 @@ static void serial_u32(uint32_t value) {
     while (used != 0u) serial_putc(digits[--used]);
 }
 
+static void fb_agent_refresh(void);
+static void fb_plan_step_render(uint32_t index, const char *status,
+                                const char *id, const char *kind);
+
 static void serial_agent_progress(const char *event) {
     uint32_t total=agent_plan_count();
     uint32_t done=agent_plan_count_state(AGENT_STEP_SUCCEEDED);
@@ -94,11 +98,13 @@ static void serial_agent_progress(const char *event) {
     serial_write(" | pending="); serial_u32(pending);
     serial_write(" | remaining="); serial_u32(remaining);
     serial_write("\n");
+    fb_agent_refresh();
 }
 
 static void serial_agent_step(uint32_t index,const char *status,
                               const char *id,const char *kind,
                               const char *description) {
+    fb_plan_step_render(index, status, id, kind);
     serial_write("[AGENT] STEP "); serial_u32(index+1u);
     serial_write("/"); serial_u32(agent_plan_count());
     serial_write(" "); serial_write(status);
@@ -637,11 +643,77 @@ static void console_message(const char *message) {
 static void fb_progress(uint32_t row, const char *message, uint32_t color) {
     if (!framebuffer_active) return;
     /* Compact rows keep all plan steps visible on high-resolution displays. */
-    uint64_t y = (160u + (uint64_t)row * 12u) * fb.scale;
+    uint64_t y = (300u + (uint64_t)row * 14u) * fb.scale;
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
     fb_fill(24u * fb.scale, y - 3u * fb.scale,
             fb.width - 48u * fb.scale, 14u * fb.scale, fb.background);
     fb_text(24u * fb.scale, y, message, color);
+}
+
+static void fb_append_text(char *out, uint32_t capacity, uint32_t *used,
+                           const char *value) {
+    while (*value != 0 && *used + 1u < capacity) out[(*used)++] = *value++;
+    out[*used] = 0;
+}
+
+static void fb_append_u32(char *out, uint32_t capacity, uint32_t *used,
+                          uint32_t value) {
+    char digits[10];
+    uint32_t count = 0;
+    do { digits[count++] = (char)('0' + value % 10u); value /= 10u; }
+    while (value != 0u && count < sizeof(digits));
+    while (count != 0u && *used + 1u < capacity) out[(*used)++] = digits[--count];
+    out[*used] = 0;
+}
+
+static void fb_plan_step_render(uint32_t index, const char *status,
+                                const char *id, const char *kind) {
+    if (!framebuffer_active || index >= AGENT_PLAN_MAX_STEPS) return;
+    char line[112];
+    uint32_t used = 0;
+    line[0] = 0;
+    fb_append_u32(line, sizeof(line), &used, index + 1u);
+    fb_append_text(line, sizeof(line), &used, "  [");
+    uint32_t color = rgb(135, 165, 198);
+    if (status[0] == 'D') { fb_append_text(line, sizeof(line), &used, "DONE"); color = rgb(95, 210, 160); }
+    else if (status[0] == 'R') { fb_append_text(line, sizeof(line), &used, "RUNNING"); color = rgb(235, 190, 90); }
+    else if (status[0] == 'B') { fb_append_text(line, sizeof(line), &used, "BLOCKED"); color = rgb(240, 110, 110); }
+    else if (status[0] == 'F') { fb_append_text(line, sizeof(line), &used, "FAILED"); color = rgb(240, 110, 110); }
+    else { fb_append_text(line, sizeof(line), &used, "WAITING"); }
+    fb_append_text(line, sizeof(line), &used, "] ");
+    fb_append_text(line, sizeof(line), &used, kind);
+    fb_append_text(line, sizeof(line), &used, " - ");
+    fb_append_text(line, sizeof(line), &used, id);
+    fb_progress(7u + index, line, color);
+}
+
+static void fb_agent_refresh(void) {
+    if (!framebuffer_active) return;
+    uint32_t total = agent_plan_count();
+    uint32_t done = agent_plan_count_state(AGENT_STEP_SUCCEEDED);
+    uint32_t failed = agent_plan_count_state(AGENT_STEP_FAILED);
+    uint32_t blocked = agent_plan_count_state(AGENT_STEP_BLOCKED);
+    uint32_t running = agent_plan_count_state(AGENT_STEP_CLAIMED);
+    uint32_t pending = agent_plan_count_state(AGENT_STEP_READY);
+    uint32_t remaining = total - done - failed - blocked;
+    char line[112];
+    uint32_t used = 0;
+    line[0] = 0;
+    fb_append_text(line, sizeof(line), &used, "PLAN: DONE ");
+    fb_append_u32(line, sizeof(line), &used, done);
+    fb_append_text(line, sizeof(line), &used, "/");
+    fb_append_u32(line, sizeof(line), &used, total);
+    fb_append_text(line, sizeof(line), &used, "  RUNNING ");
+    fb_append_u32(line, sizeof(line), &used, running);
+    fb_append_text(line, sizeof(line), &used, "  WAITING ");
+    fb_append_u32(line, sizeof(line), &used, pending);
+    fb_append_text(line, sizeof(line), &used, "  BLOCKED ");
+    fb_append_u32(line, sizeof(line), &used, blocked);
+    fb_append_text(line, sizeof(line), &used, "  FAILED ");
+    fb_append_u32(line, sizeof(line), &used, failed);
+    fb_append_text(line, sizeof(line), &used, "  LEFT ");
+    fb_append_u32(line, sizeof(line), &used, remaining);
+    fb_progress(25, line, rgb(170, 205, 238));
 }
 
 static void fb_progress_init(void) {
@@ -650,7 +722,16 @@ static void fb_progress_init(void) {
     fb_progress(1, "AI GATEWAY: NOT CONNECTED", label);
     fb_progress(2, "AI SESSION: NOT CREATED", label);
     fb_progress(3, "AI PLAN: WAITING", label);
-    fb_progress(4, "WHEN PLAN IS RECEIVED: SAFE TO CLOSE QEMU", label);
+    fb_progress(4, "PLAN SUMMARY:", label);
+    fb_progress(5, "WAITING FOR MODEL PLAN", label);
+    fb_progress(6, "AGENT PLAN - STEP / STATUS / TYPE / ID", label);
+    fb_progress(19, "CURRENT TASK DETAILS", label);
+    fb_progress(20, "TASK: NOT SELECTED", label);
+    fb_progress(21, "OBJECTIVE: WAITING", label);
+    fb_progress(22, "EXECUTION MODE: NOT STARTED", label);
+    fb_progress(23, "RESULT: WAITING", label);
+    fb_progress(24, "DETAIL: WAITING", label);
+    fb_progress(25, "PLAN: 0 DONE / 0 TOTAL / 0 LEFT", label);
 }
 
 static int command_equals(const char *a, const char *b) {
@@ -1907,9 +1988,9 @@ static void network_poll(void) {
                                     ai_plan_steps[step_i].id,
                                     ai_plan_steps[step_i].kind,
                                     ai_plan_steps[step_i].description);
-                                fb_progress(7u + step_i,
-                                    ai_plan_steps[step_i].description,
-                                    rgb(95, 210, 160));
+                                fb_plan_step_render(step_i, "PENDING",
+                                    ai_plan_steps[step_i].id,
+                                    ai_plan_steps[step_i].kind);
                             }
                             uint32_t selected_index = 0;
                             const struct agent_plan_step *selected_step = 0;
@@ -1924,11 +2005,11 @@ static void network_poll(void) {
                                         AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_OK) {
                                     serial_write("AI_AUDIT_TASK_RECORD_FAILED\n");
                                 }
-                                fb_progress(19, "NATIVE AGENT: FIRST TASK CLAIMED",
+                                fb_progress(19, "CURRENT TASK DETAILS - FIRST STEP CLAIMED",
                                             rgb(95, 210, 160));
                             } else {
                                 serial_write("AI_AGENT_TASK_SELECTION_FAILED\n");
-                                fb_progress(19, "NATIVE AGENT: TASK SELECTION FAILED",
+                                fb_progress(19, "CURRENT TASK DETAILS - SELECTION FAILED",
                                             rgb(235, 110, 100));
                             }
                             } else {
@@ -2341,7 +2422,7 @@ static int fb_console_init(void) {
     fb.width = mode->width;
     fb.height = mode->height;
     fb.pitch_pixels = mode->pitch / sizeof(uint32_t);
-    fb.scale = (mode->width >= 1800 && mode->height >= 1000) ? 2 : 1;
+    fb.scale = (mode->width >= 2560 && mode->height >= 1440) ? 2 : 1;
     fb.background = rgb(10, 17, 30);
     fb.foreground = rgb(220, 230, 242);
 
@@ -2373,8 +2454,8 @@ static void fb_show_boot_info(void) {
     const uint32_t value = fb.foreground;
     const uint32_t accent = rgb(95, 210, 160);
     uint64_t x = 24 * fb.scale;
-    uint64_t y = 158 * fb.scale;
-    uint64_t line = 28 * fb.scale;
+    uint64_t y = 132 * fb.scale;
+    uint64_t line = 24 * fb.scale;
 
     fb_text(x, y, "BOOTLOADER", label);
     if (bootloader_request.response != 0) {
@@ -2409,13 +2490,11 @@ static void fb_show_boot_info(void) {
     fb_text(x, y, "SERIAL CONSOLE", label);
     fb_text(x + 150 * fb.scale, y, "COM1 115200 8N1", value);
 
-    y += 38 * fb.scale;
+    y += 28 * fb.scale;
     fb_fill(x, y, fb.width - 48 * fb.scale, 1 * fb.scale,
             rgb(49, 72, 99));
-    y += 22 * fb.scale;
-    fb_text(x, y, "PROJECT141_BOOT_OK", accent);
-    y += line;
-    fb_text(x, y, "NETWORK AND AI AGENT STATUS", accent);
+    y += 14 * fb.scale;
+    fb_text(x, y, "BOOT ENVIRONMENT READY - LIVE STATUS BELOW", accent);
 
     fb_text(x, fb.height - 28 * fb.scale,
             "FRAMEBUFFER ACTIVE - SERIAL COM1 ACTIVE", label);
