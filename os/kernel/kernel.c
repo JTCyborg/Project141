@@ -997,8 +997,11 @@ static void console_execute(void) {
         console_message("X86-64 KERNEL / LIMINE / FRAMEBUFFER + COM1");
     } else if (command_equals(command_line, "AI CONNECTIONS") ||
                command_equals(command_line, "AI PROVIDERS")) {
+        ai_connections_init();
         ai_provider_selection_active = 1u;
         ai_provider_selected_index = 0u;
+        ai_connection_edit_mode = 0u;
+        ai_connection_value_mode = 0u;
         ai_provider_menu_redraw();
         serial_write("AI_CONNECTIONS_SCREEN_OPEN\n");
     } else if (command_equals(command_line, "AI MODELS")) {
@@ -2337,6 +2340,10 @@ static void ollama_model_confirm(const char *input_method) {
     if (!ollama_models_loaded || ollama_selected_model >= ollama_model_count)
         return;
     ollama_model_selection_active = 0;
+    ai_connections_init();
+    for (uint32_t i = 0u; i < sizeof(ai_connections[P141_AI_OLLAMA].model); ++i)
+        ai_connections[P141_AI_OLLAMA].model[i] =
+            ollama_models[ollama_selected_model][i];
     console_message(ollama_models[ollama_selected_model]);
     serial_write("OLLAMA_MODEL_SELECTED index=");
     serial_u32(ollama_selected_model + 1u);
