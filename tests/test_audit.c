@@ -28,6 +28,13 @@ int main(void)
     assert(record.content[2] == 0x43u);
     assert(record.content_hash != 0u);
 
+    assert(audit_append(124u, AUDIT_EVENT_TASK_OUTCOME, "step-1",
+                        "completed", AUDIT_STATUS_SUCCESS, 0,
+                        0, 0u) == AUDIT_OK);
+    assert(audit_read(1u, &record) == AUDIT_OK);
+    assert(record.event_type == AUDIT_EVENT_TASK_OUTCOME);
+    assert(record.status == AUDIT_STATUS_SUCCESS);
+
     assert(audit_append(124u, AUDIT_EVENT_TASK_IDENTITY, 0, "bad",
                         AUDIT_STATUS_PENDING, 0, 0, 0u) == AUDIT_ERROR_INVALID);
     assert(audit_append(124u, AUDIT_EVENT_TASK_IDENTITY, "step-2", "",
