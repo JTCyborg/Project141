@@ -5,7 +5,7 @@
 
 #define DISK_SECTORS 128u
 static uint8_t disk[DISK_SECTORS][512];
-static int reads, writes, flushes;
+static int reads, writes, flushes;\nstatic int fail_write_lba=-1;
 static int rd(void *ctx,uint64_t lba,uint8_t *out) {
     (void)ctx; ++reads; if(lba>=DISK_SECTORS)return -1;
     memcpy(out,disk[lba],512); return 0;
@@ -45,6 +45,13 @@ int main(void) {
     disk[10][32] ^= 0x01u;
     assert(p141_journal_mount(&recovered,&dev,8,64)==-4);
     disk[10][32] ^= 0x01u;
+    assert(p141_journal_mount(&recovered,&dev,8,64)==0);
+    fail_write_lba=8; /* Fail the next superblock publication after record data flush. */
+    assert(p141_journal_append(&recovered,8,msg,sizeof(msg),0)==-4);
+    assert(p141_journal_mount(&recovered,&dev,8,64)==0);
+    assert(recovered.record_count==1u && recovered.next_sector==3u);
+    assert(p141_journal_append(&recovered,8,msg,sizeof(msg),0)==0);
+    assert(recovered.record_count==2u);
     assert(p141_journal_append(&recovered,1,msg,P141_JOURNAL_MAX_PAYLOAD+1u,0)==-1);
     assert(p141_journal_mount(&recovered,&dev,120,16)==-1);
     return 0;
