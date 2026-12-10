@@ -50,7 +50,8 @@ printf 'P141_AHCI_LBA7_READ_TEST' | dd of="$AHCI_TEST_DISK" bs=1 seek=$((7 * 512
 printf 'P141_AHCI_WRITE_TEST_GUARD' | dd of="$AHCI_TEST_DISK" bs=1 seek=$((7 * 512 + 128)) conv=notrunc status=none
 run_case() {
     local name="$1"
-    shift
+    local journal_expect="$2"
+    shift 2
     local log="$LOG_DIR/$name.log"
     rm -f "$log"
     set +e
@@ -103,6 +104,23 @@ run_case() {
         echo "$name: VirtIO read-only disk inventory did not classify the blank fixture as unknown" >&2
         cat "$log" >&2 || true
         return 1
+    fi
+    if [[ "${PROJECT141_ENABLE_STORAGE_JOURNAL_TEST:-0}" == "1" ]]; then
+        if [[ "$journal_expect" == "format" ]]; then
+            if ! grep -q "P141_JOURNAL_FORMAT_OK" "$log" ||
+               ! grep -q "P141_JOURNAL_INITIAL_COMMIT_OK records=0x1" "$log"; then
+                echo "$name: journal initial format/commit failed" >&2
+                cat "$log" >&2 || true
+                return 1
+            fi
+        else
+            if ! grep -q "P141_JOURNAL_RECOVERY_OK records=0x1" "$log" ||
+               ! grep -q "P141_JOURNAL_RECOVERY_COMMIT_OK records=0x2" "$log"; then
+                echo "$name: journal recovery/commit failed" >&2
+                cat "$log" >&2 || true
+                return 1
+            fi
+        fi
     fi
     if [[ "${PROJECT141_ENABLE_AHCI_WRITE_TEST:-0}" == "1" ]]; then
         if ! grep -q "AHCI_LBA8_WRITE_READ_OK bytes=0x200" "$log"; then
@@ -181,9 +199,10 @@ run_case() {
     echo "$name: PASS"
 }
 
-run_case "seabios"
+run_case "seabios-first" "format"
+run_case "seabios-recovery" "recovery"
 cp "$OVMF_VARS" "$LOG_DIR/OVMF_VARS.fd"
-run_case "ovmf-uefi" \
+run_case "ovmf-uefi-recovery" "recovery" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
     -drive "if=pflash,format=raw,file=$LOG_DIR/OVMF_VARS.fd"
 
