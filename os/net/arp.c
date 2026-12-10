@@ -23,7 +23,9 @@ int network_arp_request(const uint8_t local_ip[4], const uint8_t target_ip[4]) {
     if (net == 0 || !net->queues_ready || local_ip == 0 || target_ip == 0)
         return -1;
 
-    uint8_t frame[ETH_HEADER_SIZE + ARP_PACKET_SIZE] = {0};
+    uint8_t frame[ETH_HEADER_SIZE + ARP_PACKET_SIZE];
+    volatile uint8_t *clear = frame;
+    for (uint32_t i = 0; i < sizeof(frame); ++i) clear[i] = 0;
     for (uint32_t i = 0; i < 6; ++i) {
         frame[i] = 0xff;
         frame[6 + i] = net->mac[i];
