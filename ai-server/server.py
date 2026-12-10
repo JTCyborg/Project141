@@ -440,9 +440,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             value = json.loads(decoded)
         except json.JSONDecodeError as exc:
+            prefix_hex = raw[:32].hex()
+            prefix_repr = repr(raw[:32])
             print(f"project141-ai-server: REQUEST_BODY_INVALID_JSON path={self.path} "
                   f"offset={exc.pos} line={exc.lineno} column={exc.colno} "
-                  f"bytes={len(raw)} expected={size} reason={exc.msg}", flush=True)
+                  f"bytes={len(raw)} expected={size} reason={exc.msg} "
+                  f"prefix_hex={prefix_hex} prefix={prefix_repr}", flush=True)
             raise ApiError(400, "invalid_json") from exc
         if not isinstance(value, dict):
             raise ApiError(400, "request_must_be_an_object")
