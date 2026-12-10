@@ -5,7 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/out/agent-workspace.bin"
-MAX_FILES = 8
+MAX_FILES = 16
 MAX_FILE = 8192
 MAX_TOTAL = 48 * 1024
 SOURCES = (
