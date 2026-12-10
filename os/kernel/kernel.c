@@ -521,10 +521,46 @@ static int command_equals(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
+static void console_audit_dump(void) {
+    struct audit_record record;
+    serial_write("AI_AUDIT_DUMP_BEGIN count=");
+    serial_hex(audit_count());
+    serial_write("\n");
+    for (uint32_t index = 0u; index < audit_count(); ++index) {
+        if (audit_read(index, &record) != AUDIT_OK) {
+            serial_write("AI_AUDIT_DUMP_READ_FAILED index=");
+            serial_hex(index);
+            serial_write("\n");
+            break;
+        }
+        serial_write("AI_AUDIT_RECORD sequence=");
+        serial_hex(record.sequence);
+        serial_write(" event=");
+        serial_hex((uint32_t)record.event_type);
+        serial_write(" status=");
+        serial_hex((uint32_t)record.status);
+        serial_write(" exit=");
+        serial_hex((uint32_t)record.exit_code);
+        serial_write(" task=");
+        serial_write(record.task_id);
+        serial_write(" subject=");
+        serial_write(record.subject);
+        serial_write(" content_length=");
+        serial_hex(record.content_length);
+        serial_write(" content_hash=");
+        serial_hex(record.content_hash);
+        serial_write("\n");
+    }
+    serial_write("AI_AUDIT_DUMP_END\n");
+}
+
 static void console_execute(void) {
     command_line[command_length] = 0;
     if (command_equals(command_line, "HELP")) {
-        console_message("COMMANDS: HELP  INFO  CLEAR");
+        console_message("COMMANDS: HELP  INFO  AUDIT  CLEAR");
+    } else if (command_equals(command_line, "AUDIT")) {
+        console_audit_dump();
+        console_message("AUDIT DUMP SENT TO COM1");
     } else if (command_equals(command_line, "INFO")) {
         console_message("X86-64 KERNEL / LIMINE / FRAMEBUFFER + COM1");
     } else if (command_equals(command_line, "CLEAR")) {
