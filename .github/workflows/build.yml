@@ -33,6 +33,8 @@ jobs:
           build/out/test_disk_inventory
           cc -std=c11 -Wall -Wextra -Werror -Ios/storage tests/test_raw_journal.c os/storage/raw_journal.c -o build/out/test_raw_journal
           build/out/test_raw_journal
+          cc -std=c11 -Wall -Wextra -Werror -Ios/storage -Ios/agent tests/test_audit_journal.c os/storage/raw_journal.c os/storage/audit_journal.c os/agent/audit.c -o build/out/test_audit_journal
+          build/out/test_audit_journal
 
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
