@@ -25,6 +25,18 @@ int main(void) {
     for (uint32_t i = 0; i < P141_AI_PROVIDER_COUNT; ++i) {
         const struct p141_ai_provider_definition *d =
             p141_ai_provider_get((enum p141_ai_provider_id)i);
+        p141_ai_connection_init(&c, (enum p141_ai_provider_id)i);
+        assert(c.provider == (enum p141_ai_provider_id)i);
+        assert(strcmp(c.host, d->default_host) == 0);
+        assert(c.port == d->default_port);
+        assert(c.model[0] == 'a' && c.model[1] == 'u');
+        assert(c.use_tls == d->tls_required);
+        assert(c.enabled == 1u);
+        assert(c.api_key[0] == 0);
+    }
+    for (uint32_t i = 0; i < P141_AI_PROVIDER_COUNT; ++i) {
+        const struct p141_ai_provider_definition *d =
+            p141_ai_provider_get((enum p141_ai_provider_id)i);
         assert(d != 0 && d->name != 0 && d->models_path[0] == '/');
         assert(d->chat_path[0] == '/');
         fill_connection(&c, (enum p141_ai_provider_id)i);
