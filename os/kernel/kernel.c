@@ -2210,14 +2210,12 @@ static int ai_parse_ipv4(const char *text, uint8_t out[4]) {
 
 static void ai_connection_value_redraw(void) {
     if (!framebuffer_active) return;
-    if (fb.height > 300u * fb.scale)
-        fb_fill(0, 300u * fb.scale, fb.width,
-                fb.height - 300u * fb.scale, fb.background);
-    fb_progress(1, "EDIT AI CONNECTION PROFILE - RUNTIME ONLY",
+    ai_connection_screen_clear();
+    fb_progress(1, "EDIT PROVIDER PROFILE VALUE",
                 rgb(235, 190, 90));
-    fb_progress(2, "TYPE VALUE; ENTER APPLY; ESC CANCEL",
+    fb_progress(2, "TYPE TO REPLACE/EXTEND  BACKSPACE: DELETE LAST CHARACTER",
                 rgb(170, 205, 238));
-    char line[160];
+    char line[280];
     uint32_t n = 0u;
     line[0] = 0;
     fb_append_text(line, sizeof(line), &n,
@@ -2227,14 +2225,17 @@ static void ai_connection_value_redraw(void) {
         fb_append_text(line, sizeof(line), &n, "[");
         for (uint32_t i = 0u; i < command_length && n + 2u < sizeof(line); ++i)
             line[n++] = '*';
-        line[n] = ']';
-        line[n + 1u] = 0;
+        line[n++] = ']';
+        line[n] = 0;
     } else {
         fb_append_text(line, sizeof(line), &n, command_line);
     }
-    fb_progress(4, line, rgb(95, 210, 160));
+    fb_progress(5, line, rgb(95, 210, 160));
+    fb_progress(8, "ENTER: SAVE VALUE",
+                rgb(95, 210, 160));
+    fb_progress(9, "ESC: CANCEL WITHOUT SAVING",
+                rgb(170, 205, 238));
 }
-
 static int ai_connection_value_apply(void) {
     struct p141_ai_connection *connection =
         &ai_connections[ai_provider_selected_index];
@@ -2464,10 +2465,14 @@ static void ai_provider_confirm(const char *input_method) {
     if (!ai_provider_selection_active ||
         ai_provider_selected_index >= P141_AI_PROVIDER_COUNT) return;
     if (!p141_ai_connection_validate(&ai_connections[ai_provider_selected_index])) {
-        fb_progress(1, "CONNECTION PROFILE INCOMPLETE OR INVALID",
-                    rgb(240, 110, 110));
-        fb_progress(2, "PRESS E TO EDIT HOST, PORT, MODEL AND API KEY",
-                    rgb(235, 190, 90));
+        ai_provider_feedback_color = rgb(240, 110, 110);
+        const char *message = "PROFILE INVALID: EDIT REQUIRED FIELDS (E)";
+        uint32_t k = 0u;
+        while (message[k] && k + 1u < sizeof(ai_provider_feedback)) {
+            ai_provider_feedback[k] = message[k]; ++k;
+        }
+        ai_provider_feedback[k] = 0;
+        ai_provider_menu_redraw();
         serial_write("AI_PROVIDER_PROFILE_INVALID provider=");
         serial_write(ids[ai_provider_selected_index]);
         serial_write("\n");
@@ -2482,13 +2487,20 @@ static void ai_provider_confirm(const char *input_method) {
     serial_write("AI_PROVIDER_SELECTED id="); serial_write(ai_provider_id);
     serial_write(" input="); serial_write(input_method); serial_write("\n");
     if (ai_provider_selected_index != 0u) {
-        fb_progress(1, "CLOUD HTTPS/TLS NOT IMPLEMENTED", rgb(240, 150, 100));
-        fb_progress(2, "NO CLOUD REQUEST SENT; SELECT OLLAMA TO CONTINUE", rgb(235, 190, 90));
+        ai_provider_feedback_color = rgb(240, 150, 100);
+        const char *message = "CLOUD CONNECTION NOT STARTED: TLS SUPPORT PENDING";
+        uint32_t k = 0u;
+        while (message[k] && k + 1u < sizeof(ai_provider_feedback)) {
+            ai_provider_feedback[k] = message[k]; ++k;
+        }
+        ai_provider_feedback[k] = 0;
+        ai_provider_menu_redraw();
         serial_write("AI_PROVIDER_UNAVAILABLE reason=native_tls_not_implemented\n");
         return;
     }
-    ai_provider_selection_active = 0;
-    fb_progress(1, "OLLAMA SELECTED - WAITING FOR MODEL CATALOG", rgb(95, 210, 160));
+    ai_provider_selection_active = 0u;
+    ai_connection_screen_clear();
+    fb_progress(1, "OLLAMA CONNECTION TEST / MODEL DISCOVERY", rgb(95, 210, 160));
     char endpoint_line[160];
     uint32_t endpoint_used = 0u;
     endpoint_line[0] = 0;
