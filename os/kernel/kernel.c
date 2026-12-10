@@ -894,9 +894,12 @@ static int network_json_get_string(const char *json, uint32_t length,
                               json[p] == '\r' || json[p] == '\n')) ++p;
         if (p >= length || json[p++] != '"') continue;
         uint16_t n = 0;
-        while (p < length && json[p] != '"' && n + 1u < capacity) {
+        while (p < length && json[p] != '"') {
             if (json[p] == '\\' || (uint8_t)json[p] < 0x20) return 0;
-            out[n++] = json[p++];
+            /* Keep a bounded, NUL-terminated preview but consume the entire
+             * JSON string. Long summaries must not make a valid plan fail. */
+            if (n + 1u < capacity) out[n++] = json[p];
+            ++p;
         }
         if (p >= length || json[p] != '"' || n == 0) return 0;
         out[n] = 0;
