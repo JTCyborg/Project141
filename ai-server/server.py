@@ -76,10 +76,18 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
     try:
         with urllib.request.urlopen(req, timeout=180) as response:
             raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
-        content = raw["choices"][0]["message"]["content"]
-        if isinstance(content, list):
-            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        return validate_plan(json.loads(content))
+        choices = raw.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ApiError(502, "model_plan_missing_choices")
+        choice = choices[0]
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise ApiError(502, "model_plan_missing_message")
+        content = message.get("content")
+        # Qwen-compatible endpoints may wrap JSON in think tags or Markdown
+        # fences. Use the same tolerant JSON-object decoder as the worker API.
+        value = decode_model_object(content, choice.get("finish_reason"))
+        return validate_plan(value)
     except ApiError:
         raise
     except (urllib.error.URLError, TimeoutError) as exc:
