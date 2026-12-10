@@ -35,6 +35,8 @@ jobs:
           build/out/test_raw_journal
           cc -std=c11 -Wall -Wextra -Werror -Ios/storage -Ios/agent tests/test_audit_journal.c os/storage/raw_journal.c os/storage/audit_journal.c os/agent/audit.c -o build/out/test_audit_journal
           build/out/test_audit_journal
+          cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_agent_executor.c os/agent/agent.c os/agent/executor.c os/agent/workspace.c os/agent/audit.c -o build/out/test_agent_executor
+          build/out/test_agent_executor
 
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
