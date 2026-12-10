@@ -9,6 +9,7 @@ int main(void)
     const uint8_t payload[] = {0x41u, 0x42u, 0x43u};
 
     audit_reset();
+    assert(AUDIT_MAX_RECORDS == 64u);
     assert(audit_count() == 0u);
     assert(audit_read(0u, &record) == AUDIT_ERROR_RANGE);
     assert(audit_read(0u, 0) == AUDIT_ERROR_INVALID);
