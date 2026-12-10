@@ -595,6 +595,12 @@ static uint8_t ai_iteration_requested;
 static uint8_t ai_iteration_received;
 static char ai_iteration_summary[512];
 static uint32_t ai_iteration_file_count;
+struct ai_iteration_proposal_file {
+    char path[AGENT_WORKSPACE_MAX_PATH];
+    char content[AGENT_WORKSPACE_MAX_FILE_SIZE + 1u];
+    uint32_t size;
+};
+static struct ai_iteration_proposal_file ai_iteration_files[5];
 static uint8_t ai_iteration_request[32768];
 static uint32_t ai_selected_step_index;
 static char ai_task_id[32];
@@ -1011,7 +1017,8 @@ static int network_json_get_string(const char *json, uint32_t length,
                     value = code <= 0x7fu ? (uint8_t)code : (uint8_t)'?';
                 } else return 0;
             } else if (value < 0x20u) return 0;
-            if (n + 1u < capacity) out[n++] = (char)value;
+            if (n + 1u >= capacity) return 0;
+            out[n++] = (char)value;
         }
         if (p >= length || json[p] != '"' || n == 0) return 0;
         out[n] = 0;
@@ -1621,6 +1628,8 @@ static void network_poll(void) {
                                 ai_http_response_length, "files",
                                 &files_start, &files_end)) {
                             uint32_t p = files_start + 1u;
+                            uint32_t proposed_total = agent_workspace_total_size();
+                            uint8_t valid = 1;
                             ai_iteration_file_count = 0;
                             while (p < files_end - 1u) {
                                 network_json_skip_space(ai_http_response,
@@ -1628,26 +1637,78 @@ static void network_poll(void) {
                                 if (p >= files_end - 1u ||
                                     ai_http_response[p] == ']') break;
                                 if (ai_http_response[p] == ',') { ++p; continue; }
-                                if (ai_http_response[p] != '{') break;
+                                if (ai_http_response[p] != '{' ||
+                                    ai_iteration_file_count >= 5u) {
+                                    valid = 0; break;
+                                }
                                 uint32_t object_end = network_json_compound_end(
                                     ai_http_response, files_end, p);
-                                if (object_end == 0) break;
+                                if (object_end == 0) { valid = 0; break; }
+                                struct ai_iteration_proposal_file *proposal =
+                                    &ai_iteration_files[ai_iteration_file_count];
+                                uint32_t object_length = object_end - p;
+                                if (!network_json_get_string(&ai_http_response[p],
+                                        object_length, "path", proposal->path,
+                                        sizeof(proposal->path)) ||
+                                    !network_json_get_string(&ai_http_response[p],
+                                        object_length, "content", proposal->content,
+                                        sizeof(proposal->content))) {
+                                    valid = 0; break;
+                                }
+                                proposal->size = 0;
+                                while (proposal->size < sizeof(proposal->content) &&
+                                       proposal->content[proposal->size] != 0)
+                                    ++proposal->size;
+                                if (proposal->size > AGENT_WORKSPACE_MAX_FILE_SIZE) {
+                                    valid = 0; break;
+                                }
+                                uint8_t found = 0;
+                                for (uint32_t wi = 0; wi < agent_workspace_count(); ++wi) {
+                                    const struct agent_workspace_file *current =
+                                        agent_workspace_get(wi);
+                                    if (current != 0 &&
+                                        network_text_equal(current->path, proposal->path)) {
+                                        proposed_total -= current->size;
+                                        proposed_total += proposal->size;
+                                        found = 1;
+                                        break;
+                                    }
+                                }
+                                if (!found || proposed_total > AGENT_WORKSPACE_MAX_TOTAL_SIZE) {
+                                    valid = 0; break;
+                                }
+                                for (uint32_t prior = 0; prior < ai_iteration_file_count; ++prior)
+                                    if (network_text_equal(ai_iteration_files[prior].path,
+                                                           proposal->path))
+                                        valid = 0;
+                                if (!valid) break;
                                 ++ai_iteration_file_count;
                                 p = object_end;
                             }
-                            if (ai_iteration_file_count <= 5u) {
+                            if (valid && ai_iteration_file_count <= 5u) {
+                                for (uint32_t pi = 0; pi < ai_iteration_file_count; ++pi) {
+                                    if (!agent_workspace_replace(
+                                            ai_iteration_files[pi].path,
+                                            ai_iteration_files[pi].content,
+                                            ai_iteration_files[pi].size)) {
+                                        valid = 0;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (valid) {
                                 ai_iteration_received = 1;
                                 serial_write("AI_GATEWAY_ITERATION_RECEIVED files=");
                                 serial_hex(ai_iteration_file_count);
                                 serial_write("\nAI_ITERATION_SUMMARY ");
                                 serial_write(ai_iteration_summary);
-                                serial_write("\nAI_ITERATION_MODE PROPOSAL_NOT_APPLIED\n");
-                                fb_progress(23, "AI ITERATION: PROPOSAL RECEIVED",
+                                serial_write("\nAI_ITERATION_APPLIED_TO_RAM_ONLY\n");
+                                fb_progress(23, "AI ITERATION: CHANGES IN RAM ONLY",
                                             rgb(95, 210, 160));
                                 fb_progress(24, ai_iteration_summary,
                                             rgb(95, 210, 160));
                             } else {
-                                serial_write("AI_ITERATION_REJECTED TOO_MANY_FILES\n");
+                                serial_write("AI_ITERATION_REJECTED INVALID_OR_UNSAFE_CHANGE\n");
                             }
                         }
                     }
