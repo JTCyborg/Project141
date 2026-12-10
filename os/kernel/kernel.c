@@ -1080,7 +1080,7 @@ struct ai_iteration_proposal_file {
 };
 static struct ai_iteration_proposal_file ai_iteration_files[5];
 static uint8_t ai_iteration_request[60000];
-static uint32_t ai_selected_step_index;
+
 static char ai_task_id[32];
 static char ai_task_kind[32];
 static char ai_task_objective[512];
