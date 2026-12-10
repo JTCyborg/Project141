@@ -210,8 +210,8 @@ class AgentApiTests(unittest.TestCase):
             "OPENAI": {"api_type": "openai-compatible", "model": "default"},
             "ANTHROPIC": {"api_type": "anthropic", "model": "claude-test"},
         }
-        with patch.object(server, "_PROVIDER_PROFILES", profiles), \\
-             patch.object(server, "_DEFAULT_PROVIDER_ID", "OPENAI"), \\
+        with patch.object(server, "_PROVIDER_PROFILES", profiles), \
+             patch.object(server, "_DEFAULT_PROVIDER_ID", "OPENAI"), \
              patch.object(server, "model_plan", side_effect=fake_plan):
             for provider_id in ("ANTHROPIC", "DEFAULT"):
                 status, response = self.post("/v1/agent/plan", {
