@@ -88,14 +88,16 @@ def load_profile(path:Path):
     if not isinstance(value,dict): raise RuntimeError("provider profile must be a JSON object")
     api_type=value.get("api_type","openai-compatible")
     model=value.get("model")
-    if not isinstance(model,str) or not model.strip(): raise RuntimeError("provider profile requires 'model'")
     model_name=value.get("litellm_model")
+    if not (isinstance(model,str) and model.strip()) and not (isinstance(model_name,str) and model_name.strip()):
+        raise RuntimeError("provider profile requires 'model' or 'litellm_model'")
     kwargs=dict(value.get("model_kwargs") or {})
     key_env=value.get("api_key_env","PROJECT141_MODEL_API_KEY")
     api_key=os.environ.get(key_env,value.get("api_key","")) if isinstance(key_env,str) else ""
     if api_type=="openai-compatible":
         base=value.get("base_url")
         if not isinstance(base,str) or not base.strip(): raise RuntimeError("OpenAI-compatible profile requires 'base_url'")
+        model=model or model_name
         model_name=model_name or (model if "/" in model else "openai/"+model)
         kwargs.setdefault("api_base",base.rstrip("/"))
         kwargs.setdefault("api_key",api_key or "not-needed")
