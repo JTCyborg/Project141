@@ -328,9 +328,11 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
 
     # If the task names repository paths, inspect only those exact workspace
     # entries. A typo or unavailable path is an error, never a reason to widen scope.
-    requested_paths = set(re.findall(
-        r"(?:os|bootstrap|protocol|docs|tests)/[A-Za-z0-9_./-]+", goal
-    ))
+    requested_paths = {
+        path.rstrip(".") for path in re.findall(
+            r"(?:os|bootstrap|protocol|docs|tests)/[A-Za-z0-9_./-]+", goal
+        )
+    }
     if requested_paths:
         files_to_inspect = [
             entry for entry in manifest if entry["path"] in requested_paths
