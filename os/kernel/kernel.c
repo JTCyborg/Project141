@@ -1608,6 +1608,49 @@ static void network_poll(void) {
                             fb_progress(21, ai_task_objective, rgb(95, 210, 160));
                             fb_progress(22, "TASK MODE: PROPOSAL ONLY", rgb(235, 190, 90));
                         }
+                    if (ai_tcp_stage == 4 && !ai_iteration_received &&
+                        network_http_response_complete(ai_http_response,
+                            ai_http_response_length) &&
+                        network_text_contains(ai_http_response,
+                            ai_http_response_length, "\"bounded_change_set\"") &&
+                        network_json_get_string(ai_http_response,
+                            ai_http_response_length, "summary",
+                            ai_iteration_summary, sizeof(ai_iteration_summary))) {
+                        uint32_t files_start = 0, files_end = 0;
+                        if (network_json_find_array(ai_http_response,
+                                ai_http_response_length, "files",
+                                &files_start, &files_end)) {
+                            uint32_t p = files_start + 1u;
+                            ai_iteration_file_count = 0;
+                            while (p < files_end - 1u) {
+                                network_json_skip_space(ai_http_response,
+                                    files_end, &p);
+                                if (p >= files_end - 1u ||
+                                    ai_http_response[p] == ']') break;
+                                if (ai_http_response[p] == ',') { ++p; continue; }
+                                if (ai_http_response[p] != '{') break;
+                                uint32_t object_end = network_json_compound_end(
+                                    ai_http_response, files_end, p);
+                                if (object_end == 0) break;
+                                ++ai_iteration_file_count;
+                                p = object_end;
+                            }
+                            if (ai_iteration_file_count <= 5u) {
+                                ai_iteration_received = 1;
+                                serial_write("AI_GATEWAY_ITERATION_RECEIVED files=");
+                                serial_hex(ai_iteration_file_count);
+                                serial_write("\nAI_ITERATION_SUMMARY ");
+                                serial_write(ai_iteration_summary);
+                                serial_write("\nAI_ITERATION_MODE PROPOSAL_NOT_APPLIED\n");
+                                fb_progress(23, "AI ITERATION: PROPOSAL RECEIVED",
+                                            rgb(95, 210, 160));
+                                fb_progress(24, ai_iteration_summary,
+                                            rgb(95, 210, 160));
+                            } else {
+                                serial_write("AI_ITERATION_REJECTED TOO_MANY_FILES\n");
+                            }
+                        }
+                    }
                     if (tcp_payload_length != 0 ||
                         (flags & NETWORK_TCP_FIN) != 0) {
                         (void)network_tcp_send(
