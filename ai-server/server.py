@@ -125,11 +125,6 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
-    # The first native task is repository inspection. A single prompt containing
-    # every source file was too large/ambiguous for the small local model, so
-    # inspect each supplied file in its own bounded request.
-    if "repository structure" in goal.casefold() and "analyze" in goal.casefold():
-        return model_inspect_manifest(goal, inventory, manifest, headers)
     payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 2048,
                "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
                "messages": messages, "response_format": {"type": "json_object"}}
@@ -399,6 +394,10 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
         headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    # The initial native task is inspection. Keep each model prompt focused
+    # on one actual RAM-workspace file instead of sending the entire manifest.
+    if manifest and "inspect" in goal.casefold():
+        return model_inspect_manifest(goal, inventory, manifest, headers)
     manifest_text = "\n\n".join(
         "===== WORKSPACE FILE: " + entry["path"] + " =====\n" + entry["content"]
         for entry in manifest
