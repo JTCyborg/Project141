@@ -102,7 +102,8 @@ def validate_plan(plan: Any) -> dict[str, Any]:
         for step in result
     )
     has_source_proposal = any(step["kind"] == "write_source_proposal" for step in result)
-    if has_network_inspection and has_audit_design and not has_source_proposal:
+    if (has_network_inspection and has_audit_design and
+            not has_source_proposal and len(result) < 12):
         sid = "step-" + str(len(result) + 1)
         while sid in seen:
             sid += "-proposal"
