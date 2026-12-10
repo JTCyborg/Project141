@@ -45,7 +45,8 @@ jobs:
           PYTHONPATH=agent/vendor python3 -c "from minisweagent.agents.default import DefaultAgent; from minisweagent.environments.local import LocalEnvironment; from minisweagent.models.litellm_model import LitellmModel; print('Mini-SWE-Agent runtime imports OK')"
 
       - name: Validate Python agent sources
-        run: python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py agent/minisweagent_runner.py build/create_workspace.py tests/test_agent_api.py
+        run: |
+          python3 -m py_compile ai-server/server.py agent/client.py agent/worker.py agent/minisweagent_runner.py build/create_workspace.py tests/test_agent_api.py
           python3 -m compileall -q agent/vendor/minisweagent
 
       - name: Build x86-64 kernel and hybrid boot ISO
