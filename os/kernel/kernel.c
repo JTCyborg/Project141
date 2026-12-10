@@ -1110,10 +1110,7 @@ static void keyboard_process_scancode(uint8_t scan) {
                 else if (scan == 0x50 && ai_connection_edit_field + 1u < count)
                     ++ai_connection_edit_field;
                 else if (scan == 0x1c) {
-                    ai_connection_value_mode = 1u;
-                    command_length = 0u;
-                    command_line[0] = 0;
-                    ai_connection_value_redraw();
+                    ai_connection_value_begin();
                     return;
                 }
             } else {
@@ -1125,6 +1122,7 @@ static void keyboard_process_scancode(uint8_t scan) {
                 else if (scan == 0x1c)
                     ai_provider_confirm("arrows-enter");
             }
+            ai_provider_feedback[0] = 0;
             ai_provider_menu_redraw();
             return;
         }
@@ -1148,6 +1146,7 @@ static void keyboard_process_scancode(uint8_t scan) {
             ai_connection_value_mode = 0u;
             command_length = 0u;
             command_line[0] = 0;
+            ai_provider_feedback[0] = 0;
             ai_provider_menu_redraw();
             return;
         }
@@ -1181,31 +1180,44 @@ static void keyboard_process_scancode(uint8_t scan) {
         if (scan == 0x01) {
             if (ai_connection_edit_mode) {
                 ai_connection_edit_mode = 0u;
+                ai_provider_feedback[0] = 0;
                 ai_provider_menu_redraw();
             } else {
                 ai_provider_selection_active = 0u;
+                ai_connection_screen_clear();
                 console_message("AI CONNECTIONS CLOSED");
                 console_draw_prompt();
             }
             return;
         }
         if (ai_connection_edit_mode) {
-            if (scan == 0x1c) {
-                ai_connection_value_mode = 1u;
-                command_length = 0u;
-                command_line[0] = 0;
-                ai_connection_value_redraw();
-            }
+            if (scan == 0x1c) ai_connection_value_begin();
             return;
         }
         if (scan == 0x12) {
             ai_connection_edit_mode = 1u;
             ai_connection_edit_field = 0u;
+            ai_provider_feedback[0] = 0;
             ai_provider_menu_redraw();
+        } else if (scan == 0x1f) {
+            ai_provider_default_index = ai_provider_selected_index;
+            ai_provider_feedback_color = rgb(95, 210, 160);
+            const char *message = "DEFAULT PROVIDER CHANGED (RAM ONLY)";
+            uint32_t k = 0u;
+            while (message[k] && k + 1u < sizeof(ai_provider_feedback)) {
+                ai_provider_feedback[k] = message[k]; ++k;
+            }
+            ai_provider_feedback[k] = 0;
+            ai_provider_menu_redraw();
+        } else if (scan == 0x14) {
+            ai_provider_feedback[0] = 0;
+            ai_provider_confirm("test");
         } else if (scan >= 0x02 && scan <= 0x07) {
             ai_provider_selected_index = (uint32_t)(scan - 0x02u);
+            ai_provider_feedback[0] = 0;
             ai_provider_menu_redraw();
         } else if (scan == 0x1c) {
+            ai_provider_feedback[0] = 0;
             ai_provider_confirm("enter");
         }
         return;
