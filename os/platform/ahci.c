@@ -346,3 +346,76 @@ int ahci_read_sector(uint32_t port_number, uint64_t lba, uint8_t *buffer) {
     for (uint32_t i = 0; i < AHCI_SECTOR_SIZE; ++i) buffer[i] = source[i];
     return 0;
 }
+
+
+int ahci_write_sector(uint32_t port_number, uint64_t lba,
+                      const uint8_t *buffer) {
+    if (port_number >= AHCI_MAX_PORTS || buffer == 0) return -1;
+    const struct ahci_port_info *info = &controller_info.ports[port_number];
+    volatile struct ahci_hba_port *p = port_registers[port_number];
+    if (!info->identified || p == 0 || identify_buffer_phys[port_number] == 0)
+        return -2;
+    if (lba >= info->capacity_sectors || lba > 0x0000ffffffffffffULL)
+        return -3;
+    if (!wait_port_tfd_clear(p, AHCI_PTFD_BSY | AHCI_PTFD_DRQ)) return -4;
+
+    uint64_t data_phys = identify_buffer_phys[port_number];
+    uint64_t data_virt = hhdm_base + data_phys;
+    uint64_t table_virt = hhdm_base + command_table_phys[port_number];
+    uint64_t list_virt = hhdm_base + command_list_phys[port_number];
+    if (data_virt < data_phys || table_virt < command_table_phys[port_number] ||
+        list_virt < command_list_phys[port_number]) return -5;
+
+    volatile uint8_t *destination = (volatile uint8_t *)(uintptr_t)data_virt;
+    for (uint32_t i = 0; i < AHCI_SECTOR_SIZE; ++i)
+        destination[i] = buffer[i];
+
+    volatile struct ahci_command_header *headers =
+        (volatile struct ahci_command_header *)(uintptr_t)list_virt;
+    volatile struct ahci_command_table *table =
+        (volatile struct ahci_command_table *)(uintptr_t)table_virt;
+    struct ahci_fis_reg_h2d *fis =
+        (struct ahci_fis_reg_h2d *)(void *)table->command_fis;
+
+    headers[0].flags = (uint16_t)(sizeof(struct ahci_fis_reg_h2d) / 4u);
+    headers[0].prdt_length = 1;
+    headers[0].prd_byte_count = 0;
+    table->command_fis[0] = 0;
+    fis->fis_type = FIS_TYPE_REG_H2D;
+    fis->flags = FIS_CMD;
+    fis->command = 0x35u; /* WRITE DMA EXT, one 512-byte sector. */
+    fis->feature_low = 0;
+    fis->feature_high = 0;
+    fis->lba0 = (uint8_t)lba;
+    fis->lba1 = (uint8_t)(lba >> 8);
+    fis->lba2 = (uint8_t)(lba >> 16);
+    fis->device = 1u << 6;
+    fis->lba3 = (uint8_t)(lba >> 24);
+    fis->lba4 = (uint8_t)(lba >> 32);
+    fis->lba5 = (uint8_t)(lba >> 40);
+    fis->count_low = 1;
+    fis->count_high = 0;
+    table->prdt[0].data_base = (uint32_t)data_phys;
+    table->prdt[0].data_base_upper = (uint32_t)(data_phys >> 32);
+    table->prdt[0].reserved = 0;
+    table->prdt[0].byte_count_and_interrupt =
+        (AHCI_SECTOR_SIZE - 1u) | 0x80000000u;
+
+    p->is = AHCI_PXIS_CLEAR;
+    p->serr = AHCI_PXSERR_CLEAR;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    p->ci = 1u;
+    uint32_t completed = 0;
+    for (uint32_t spin = 0; spin < AHCI_PXCMD_TIMEOUT; ++spin) {
+        if ((p->ci & 1u) == 0) {
+            completed = 1;
+            break;
+        }
+        if ((p->is & (1u << 30)) != 0) return -6;
+        __asm__ volatile("pause");
+    }
+    if (!completed) return -7;
+    if ((p->is & (1u << 30)) != 0 || (p->tfd & 1u) != 0) return -8;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return 0;
+}
