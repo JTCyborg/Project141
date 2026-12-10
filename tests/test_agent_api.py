@@ -347,7 +347,7 @@ class AgentApiTests(unittest.TestCase):
 
     def test_planner_prioritizes_network_inspection_then_audit_trail(self):
         network = server.SYSTEM_PROMPT.index("native networking boundary")
-        audit = server.SYSTEM_PROMPT.index("resumable, append-only native agent audit trail")
+        audit = server.SYSTEM_PROMPT.index("bounded volatile, append-only native agent audit trail")
         self.assertLess(network, audit)
         self.assertIn("Do not spend the first step repeating", server.SYSTEM_PROMPT)
 
@@ -374,7 +374,7 @@ class AgentApiTests(unittest.TestCase):
                             "os/platform/virtio_net.h, and os/platform/pci.h",
              "inputs": {}},
             {"id": "step_2", "kind": "design",
-             "description": "Design a resumable append-only native agent audit trail",
+             "description": "Design a bounded volatile append-only native agent audit trail",
              "inputs": {}},
         ]})
         self.assertEqual([step["kind"] for step in plan["steps"]],
