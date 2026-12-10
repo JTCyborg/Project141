@@ -611,7 +611,7 @@ static char ai_task_risk[16];
 static char ai_task_execution_mode[32];
 static char ai_session_id[64];
 static char ai_session_token[96];
-static char ai_plan_summary[192];
+static char ai_plan_summary[2048];
 struct ai_plan_step {
     char id[32];
     char kind[32];
