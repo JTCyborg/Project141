@@ -41,6 +41,24 @@ static int audit_status_valid(enum audit_status status)
            status <= AUDIT_STATUS_REJECTED;
 }
 
+static void audit_record_copy(struct audit_record *destination,
+                              const struct audit_record *source)
+{
+    destination->sequence = source->sequence;
+    destination->timestamp = source->timestamp;
+    destination->event_type = source->event_type;
+    destination->status = source->status;
+    destination->exit_code = source->exit_code;
+    destination->content_length = source->content_length;
+    destination->content_hash = source->content_hash;
+    for (uint32_t index = 0u; index < AUDIT_TASK_ID_CAPACITY; ++index)
+        destination->task_id[index] = source->task_id[index];
+    for (uint32_t index = 0u; index < AUDIT_SUBJECT_CAPACITY; ++index)
+        destination->subject[index] = source->subject[index];
+    for (uint32_t index = 0u; index < AUDIT_CONTENT_CAPACITY; ++index)
+        destination->content[index] = source->content[index];
+}
+
 void audit_reset(void)
 {
     uint32_t byte;
@@ -108,7 +126,7 @@ int audit_append(uint64_t timestamp,
         record.content[index] = content[index];
     }
 
-    audit_records[audit_used] = record;
+    audit_record_copy(&audit_records[audit_used], &record);
     ++audit_used;
     ++audit_next_sequence;
     return AUDIT_OK;
@@ -127,6 +145,6 @@ int audit_read(uint32_t index, struct audit_record *record)
     if (index >= audit_used) {
         return AUDIT_ERROR_RANGE;
     }
-    *record = audit_records[index];
+    audit_record_copy(record, &audit_records[index]);
     return AUDIT_OK;
 }
