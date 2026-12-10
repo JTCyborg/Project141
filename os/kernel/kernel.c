@@ -601,7 +601,7 @@ struct ai_iteration_proposal_file {
     uint32_t size;
 };
 static struct ai_iteration_proposal_file ai_iteration_files[5];
-static uint8_t ai_iteration_request[32768];
+static uint8_t ai_iteration_request[60000];
 static uint32_t ai_selected_step_index;
 static char ai_task_id[32];
 static char ai_task_kind[32];
@@ -1773,7 +1773,8 @@ static void network_poll(void) {
                                 while (proposal->size < sizeof(proposal->content) &&
                                        proposal->content[proposal->size] != 0)
                                     ++proposal->size;
-                                if (proposal->size > AGENT_WORKSPACE_MAX_FILE_SIZE) {
+                                if (!agent_workspace_path_valid(proposal->path) ||
+                                    proposal->size > AGENT_WORKSPACE_MAX_FILE_SIZE) {
                                     valid = 0; break;
                                 }
                                 uint8_t found = 0;
