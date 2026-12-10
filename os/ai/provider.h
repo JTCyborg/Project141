@@ -59,6 +59,10 @@ struct p141_ai_connection {
 const struct p141_ai_provider_definition *
 p141_ai_provider_get(enum p141_ai_provider_id id);
 
+/* Initialize a runtime-only connection profile from provider defaults. */
+void p141_ai_connection_init(struct p141_ai_connection *connection,
+                             enum p141_ai_provider_id provider);
+
 /* Validates user-editable connection fields. It never logs or exposes keys. */
 int p141_ai_connection_validate(const struct p141_ai_connection *connection);
 
