@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Project141 AI gateway: authenticated agent sessions and model-backed planning."""
 from __future__ import annotations
-import json, os, secrets, time, urllib.error, urllib.request
+import json, os, re, secrets, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from typing import Any
@@ -326,9 +326,21 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         return {"summary": "The native RAM workspace is empty; no source inspection was possible.",
                 "files": [], "jobs": []}
 
-    # Restrict inspection to file paths explicitly named by the selected task.
-    scoped_manifest = [entry for entry in manifest if entry["path"] in goal]
-    files_to_inspect = scoped_manifest if scoped_manifest else manifest
+    # If the task names repository paths, inspect only those exact workspace
+    # entries. A typo or unavailable path is an error, never a reason to widen scope.
+    requested_paths = set(re.findall(
+        r"(?:os|bootstrap|protocol|docs|tests)/[A-Za-z0-9_./-]+", goal
+    ))
+    if requested_paths:
+        files_to_inspect = [
+            entry for entry in manifest if entry["path"] in requested_paths
+        ]
+        missing_paths = requested_paths - {entry["path"] for entry in files_to_inspect}
+        if missing_paths:
+            raise ApiError(400, "inspect_task_paths_not_in_workspace: " +
+                           ", ".join(sorted(missing_paths)))
+    else:
+        files_to_inspect = manifest
 
     findings: list[str] = []
     reasoning_effort = os.environ.get("PROJECT141_REASONING_EFFORT", "none")
@@ -349,16 +361,15 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         )
         prompt = (
             "Inspect only the supplied file. Return JSON with exactly one key: "
-            "{\"findings\":[{\"claim\":\"precise factual claim\","
-            "\"evidence\":\"exact contiguous quotation from supplied file\"}]}. "
-            "Every evidence value must be copied verbatim, including case, whitespace, "
-            "and punctuation. Produce 2 to 8 concise findings when the file contains "
-            "enough evidence; do not return an empty array merely because behavior is "
-            "complex. " + file_guidance +
-            "Prefer one claim per declaration or function. Evidence must be a short, "
-            "contiguous source excerpt that directly supports its claim. Do not return "
-            "free-form summaries, line numbers, assumptions, proposed changes, or claims "
-            "about other files. The gateway independently verifies every quotation."
+            "{\"excerpts\":[{\"evidence\":\"exact contiguous quotation from supplied file\"}]}. "
+            "Return source excerpts only: do not write claims, explanations, summaries, "
+            "interpretations, inferred behavior, or recommendations. Every evidence value "
+            "must be copied verbatim, including case, whitespace, and punctuation. Select "
+            "up to 8 concise excerpts that expose relevant declarations, checks, packet "
+            "limits, fields, or return conditions. " + file_guidance +
+            "Prefer complete function prototypes and short complete condition expressions. "
+            "Do not invent line numbers or quote text not present in the file. The gateway "
+            "independently verifies every excerpt."
         )
         user = (
             "PROJECT TASK:\n" + goal.strip() +
@@ -427,15 +438,15 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
             detail = exc.message if isinstance(exc, ApiError) else str(exc)
             findings.append(path + ": model inspection failed (" + detail[:240] + ")")
             print("project141-ai-server: MODEL_INSPECT_FILE "
-                  "index=" + str(index) + "/" + str(len(manifest)) +
+                  "index=" + str(index) + "/" + str(len(files_to_inspect)) +
                   " path=" + path + " status=failed detail=" + detail[:240],
                   flush=True)
 
-    matched_count = sum(" [MODEL_CLAIM; QUOTE_MATCH] " in item for item in findings)
+    matched_count = sum(" [SOURCE_EXCERPT; EXACT_MATCH] " in item for item in findings)
     total_bytes = sum(len(entry["content"].encode("utf-8")) for entry in files_to_inspect)
     summary = (
         "Source inspection: " + str(matched_count) +
-        " model claims had quotations that exactly match " + str(len(files_to_inspect)) +
+        " source excerpts exactly matched " + str(len(files_to_inspect)) +
         " task-scoped files (" + str(total_bytes) + " source bytes). QUOTE_MATCH "
         "verifies only that the quotation exists; it does not verify the associated "
         "claim. Treat every model claim as untrusted.\n" +
