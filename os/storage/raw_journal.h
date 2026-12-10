@@ -28,6 +28,7 @@ struct p141_journal {
     uint64_t generation;
     uint64_t next_sequence;
     uint64_t next_sector;
+    uint64_t record_count;
     uint32_t active_superblock;
     uint8_t mounted;
 };
@@ -47,6 +48,11 @@ int p141_journal_format(struct p141_journal *journal,
 int p141_journal_append(struct p141_journal *journal,
                         uint32_t type, const void *payload,
                         uint32_t payload_length, uint64_t *sequence_out);
+
+struct p141_journal_record { uint32_t type; uint32_t payload_length; uint64_t sequence; };
+int p141_journal_read(struct p141_journal *journal, uint64_t index,
+                      struct p141_journal_record *record,
+                      void *payload, uint32_t payload_capacity);
 
 uint32_t p141_journal_crc32(const void *data, uint32_t length);
 
