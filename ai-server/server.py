@@ -74,6 +74,81 @@ def validate_plan(plan: Any) -> dict[str, Any]:
     return {"summary": summary, "steps": result}
 
 
+TASK_PROMPT = """You are the task engineer for Project141. Convert one approved plan step into a precise, bounded task specification for the native bootstrap agent and its trusted development gateway.
+
+Return JSON only with exactly these keys:
+{"task_id":"same id","kind":"same kind","objective":"short objective","context":"technical instructions","acceptance_criteria":["..."],"required_inputs":["..."],"risk_level":"low|medium|high","execution_mode":"proposal_only"}
+
+Rules:
+- Preserve task_id and kind exactly as supplied.
+- Do not claim that any task has been executed.
+- Do not request shell commands, arbitrary code execution, credentials, network scanning, physical disk writes, partitioning, formatting, bootloader installation or destructive operations.
+- A task may inspect supplied repository text, propose source changes, or specify an allow-listed build/test job. It must not itself execute these.
+- Keep context under 3000 characters, criteria and required_inputs to at most 8 short strings each.
+- If necessary inputs are absent, state that explicitly; do not invent hardware or repository facts.
+- risk_level must reflect the requested work. execution_mode must always be proposal_only."""
+
+
+def validate_task(value: Any, requested_id: str, requested_kind: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ApiError(502, "task_must_be_an_object")
+    task_id, kind = value.get("task_id"), value.get("kind")
+    objective, context = value.get("objective"), value.get("context")
+    criteria, inputs = value.get("acceptance_criteria"), value.get("required_inputs")
+    risk, mode = value.get("risk_level"), value.get("execution_mode")
+    if task_id != requested_id or kind != requested_kind:
+        raise ApiError(502, "task_identity_mismatch")
+    if (not isinstance(objective, str) or not objective.strip() or len(objective) > 500
+            or not isinstance(context, str) or not context.strip() or len(context) > 3000):
+        raise ApiError(502, "invalid_task_text")
+    if (not isinstance(criteria, list) or not 1 <= len(criteria) <= 8
+            or any(not isinstance(x, str) or not x.strip() or len(x) > 300 for x in criteria)):
+        raise ApiError(502, "invalid_task_acceptance_criteria")
+    if (not isinstance(inputs, list) or len(inputs) > 8
+            or any(not isinstance(x, str) or not x.strip() or len(x) > 200 for x in inputs)):
+        raise ApiError(502, "invalid_task_required_inputs")
+    if risk not in ("low", "medium", "high") or mode != "proposal_only":
+        raise ApiError(502, "invalid_task_execution_policy")
+    return {"task_id": task_id, "kind": kind, "objective": objective,
+            "context": context, "acceptance_criteria": criteria,
+            "required_inputs": inputs, "risk_level": risk,
+            "execution_mode": "proposal_only"}
+
+
+def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any]:
+    messages = [
+        {"role": "system", "content": TASK_PROMPT},
+        {"role": "user", "content": json.dumps(
+            {"approved_plan_step": step, "hardware_inventory": inventory},
+            ensure_ascii=False)},
+    ]
+    headers = {"Content-Type": "application/json"}
+    if MODEL_API_KEY:
+        headers["Authorization"] = "Bearer " + MODEL_API_KEY
+    payload = {"model": MODEL_NAME, "temperature": 0.0, "max_tokens": 2048,
+               "reasoning_effort": os.environ.get("PROJECT141_REASONING_EFFORT", "none"),
+               "messages": messages, "response_format": {"type": "json_object"}}
+    request = urllib.request.Request(MODEL_ENDPOINT, data=json.dumps(payload).encode(),
+                                     headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=180) as response:
+            raw = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+        choices = raw.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ApiError(502, "model_task_missing_choices")
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise ApiError(502, "model_task_missing_message")
+        value = decode_model_object(message.get("content"), choices[0].get("finish_reason"))
+        return validate_task(value, step["id"], step["kind"])
+    except ApiError:
+        raise
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise ApiError(502, "model_backend_unavailable: " + str(exc)) from exc
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ApiError(502, "model_task_invalid_response: " + str(exc)) from exc
+
+
 def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
     headers = {"Content-Type": "application/json"}
     if MODEL_API_KEY:
@@ -394,6 +469,24 @@ class Handler(BaseHTTPRequestHandler):
                 plan = model_plan(goal.strip(), session["inventory"])
                 self.send_json(200, {"protocol_version": "1",
                     "device_id": session["device_id"], "plan": plan,
+                    "execution_status": "proposal_only"})
+                return
+            if self.path == "/v1/agent/task":
+                session = self.authenticate(body)
+                step = body.get("step")
+                if not isinstance(step, dict):
+                    raise ApiError(400, "task_step_must_be_an_object")
+                sid, kind = step.get("id"), step.get("kind")
+                description = step.get("description")
+                if (not isinstance(sid, str) or not sid.strip() or len(sid) > 64
+                        or kind not in ALLOWED or not isinstance(description, str)
+                        or not description.strip() or len(description) > 1000):
+                    raise ApiError(400, "invalid_task_step")
+                task = model_task({"id": sid, "kind": kind,
+                                   "description": description},
+                                  session["inventory"])
+                self.send_json(200, {"protocol_version": "1",
+                    "device_id": session["device_id"], "task": task,
                     "execution_status": "proposal_only"})
                 return
             if self.path == "/v1/agent/iteration":
