@@ -2043,17 +2043,17 @@ static void ollama_run_native_dispatcher(void) {
         struct agent_executor_job job;
         enum agent_executor_action action = agent_executor_next(&job);
         if (action == AGENT_EXECUTOR_IDLE) {
-            serial_write("AI_NATIVE_DISPATCHER_IDLE\\n");
+            serial_write("AI_NATIVE_DISPATCHER_IDLE\n");
             return;
         }
         if (action == AGENT_EXECUTOR_ERROR) {
-            serial_write("AI_NATIVE_DISPATCHER_ERROR\\n");
+            serial_write("AI_NATIVE_DISPATCHER_ERROR\n");
             return;
         }
         if (action == AGENT_EXECUTOR_BLOCKED) {
             serial_write("AI_NATIVE_TASK_BLOCKED kind=");
             if (job.step) serial_write(job.step->kind);
-            serial_write(" reason=native-runner-not-implemented\\n");
+            serial_write(" reason=native-runner-not-implemented\n");
             continue;
         }
         if (job.step && network_text_equal(job.step->kind, "inspect")) {
@@ -2070,7 +2070,7 @@ static void ollama_run_native_dispatcher(void) {
                 continue;
             }
             (void)agent_plan_complete(job.index, 0);
-            serial_write("AI_NATIVE_INSPECT_FAILED\\n");
+            serial_write("AI_NATIVE_INSPECT_FAILED\n");
             return;
         }
         ai_active_job = job;
