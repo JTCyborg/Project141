@@ -555,11 +555,15 @@ static uint8_t ai_tcp_connected;
 static uint8_t ai_http_health_reported;
 static uint8_t ai_session_request_started;
 static uint8_t ai_session_created;
+static uint8_t ai_plan_requested;
+static uint8_t ai_plan_received;
+static char ai_session_id[64];
+static char ai_session_token[96];
 static uint8_t ai_tcp_stage;
 static uint16_t ai_tcp_local_port = 49152;
 static uint32_t ai_tcp_local_sequence = 0x14100010u;
 static uint32_t ai_tcp_remote_sequence;
-static char ai_http_response[512];
+static char ai_http_response[4096];
 static uint16_t ai_http_response_length;
 
 static int network_ip_equal(const uint8_t *a, const uint8_t *b) {
@@ -803,6 +807,93 @@ static int network_text_contains(const char *text, uint16_t length,
     return 0;
 }
 
+
+static int network_json_get_string(const char *json, uint16_t length,
+                                   const char *key, char *out,
+                                   uint16_t capacity) {
+    uint16_t key_length = 0;
+    while (key[key_length] != 0) ++key_length;
+    if (key_length == 0 || capacity < 2) return 0;
+    for (uint16_t i = 0; i < length; ++i) {
+        if (json[i] != '"') continue;
+        uint16_t j = 0;
+        while (j < key_length && i + 1u + j < length &&
+               json[i + 1u + j] == key[j]) ++j;
+        if (j != key_length || i + 1u + j >= length ||
+            json[i + 1u + j] != '"') continue;
+        uint16_t p = (uint16_t)(i + 2u + key_length);
+        while (p < length && (json[p] == ' ' || json[p] == '\t' ||
+                              json[p] == '\r' || json[p] == '\n')) ++p;
+        if (p >= length || json[p++] != ':') continue;
+        while (p < length && (json[p] == ' ' || json[p] == '\t' ||
+                              json[p] == '\r' || json[p] == '\n')) ++p;
+        if (p >= length || json[p++] != '"') continue;
+        uint16_t n = 0;
+        while (p < length && json[p] != '"' && n + 1u < capacity) {
+            if (json[p] == '\\' || (uint8_t)json[p] < 0x20) return 0;
+            out[n++] = json[p++];
+        }
+        if (p >= length || json[p] != '"' || n == 0) return 0;
+        out[n] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+static uint16_t network_append_text(char *out, uint16_t pos,
+                                    const char *value) {
+    while (*value != 0) out[pos++] = *value++;
+    return pos;
+}
+
+static uint16_t network_append_decimal(char *out, uint16_t pos,
+                                       uint16_t value) {
+    char digits[5];
+    uint16_t count = 0;
+    do {
+        digits[count++] = (char)('0' + (value % 10u));
+        value = (uint16_t)(value / 10u);
+    } while (value != 0 && count < sizeof(digits));
+    while (count != 0) out[pos++] = digits[--count];
+    return pos;
+}
+
+static uint16_t network_ai_build_plan_request(uint8_t *out,
+                                               uint16_t capacity) {
+    static const char goal[] =
+        "Continue Project141: implement the native boot-time AI agent that "
+        "uses the existing x86-64 kernel, VirtIO network, and Project141 "
+        "gateway to autonomously develop, build, and test the operating "
+        "system. Return a dependency-ordered, immediately actionable first "
+        "implementation plan grounded in the supplied hardware inventory. "
+        "Do not perform physical-disk writes.";
+    char body[768];
+    uint16_t body_length = 0;
+    body_length = network_append_text(body, body_length,
+        "{\"session_id\":\"");
+    body_length = network_append_text(body, body_length, ai_session_id);
+    body_length = network_append_text(body, body_length,
+        "\",\"session_token\":\"");
+    body_length = network_append_text(body, body_length, ai_session_token);
+    body_length = network_append_text(body, body_length,
+        "\",\"goal\":\"");
+    body_length = network_append_text(body, body_length, goal);
+    body_length = network_append_text(body, body_length, "\"}");
+    if ((uint32_t)body_length + 256u >= capacity) return 0;
+
+    uint16_t pos = 0;
+    pos = network_append_text((char *)out, pos,
+        "POST /v1/agent/plan HTTP/1.1\r\n"
+        "Host: 10.0.2.2:8787\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: ");
+    pos = network_append_decimal((char *)out, pos, body_length);
+    pos = network_append_text((char *)out, pos,
+        "\r\nConnection: close\r\n\r\n");
+    for (uint16_t i = 0; i < body_length; ++i) out[pos++] = (uint8_t)body[i];
+    return pos;
+}
+
 static void network_ai_tcp_connect(void) {
     if (ai_tcp_syn_sent || !gateway_mac_ready || !network_config.configured)
         return;
@@ -935,11 +1026,17 @@ static void network_poll(void) {
                         "Content-Length: 111\r\n"
                         "Connection: close\r\n\r\n"
                         "{\"device_id\":\"project141-qemu\",\"inventory\":{\"architecture\":\"x86_64\",\"target_hardware\":{\"status\":\"not_probed\"}}}";
+                    uint8_t plan_request[1200];
                     const uint8_t *request = ai_tcp_stage == 0 ?
                         health_request : session_request;
                     uint16_t request_length = ai_tcp_stage == 0 ?
                         (uint16_t)(sizeof(health_request) - 1u) :
                         (uint16_t)(sizeof(session_request) - 1u);
+                    if (ai_tcp_stage == 2) {
+                        request_length = network_ai_build_plan_request(
+                            plan_request, sizeof(plan_request));
+                        request = plan_request;
+                    }
                     int request_result = network_tcp_send(
                         gateway_mac, network_config.address,
                         network_config.gateway, ai_tcp_local_port, 8787,
@@ -952,8 +1049,12 @@ static void network_poll(void) {
                         serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
                         if (ai_tcp_stage == 0)
                             serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
-                        else
+                        else if (ai_tcp_stage == 1)
                             serial_write("AI_GATEWAY_HTTP_SESSION_REQUEST_TX\n");
+                        else {
+                            ai_plan_requested = 1;
+                            serial_write("AI_GATEWAY_HTTP_PLAN_REQUEST_TX\n");
+                        }
                     }
                 } else if ((flags & NETWORK_TCP_RST) != 0) {
                     serial_write("AI_GATEWAY_TCP_RESET_RX\n");
@@ -980,14 +1081,24 @@ static void network_poll(void) {
                             serial_write("AI_GATEWAY_HTTP_HEALTH_OK\n");
                         }
                         if (ai_tcp_stage == 1 && !ai_session_created &&
-                            network_text_contains(ai_http_response,
-                                                  ai_http_response_length,
-                                                  "\"session_id\"") &&
-                            network_text_contains(ai_http_response,
-                                                  ai_http_response_length,
-                                                  "\"session_token\"")) {
+                            network_json_get_string(ai_http_response,
+                                ai_http_response_length, "session_id",
+                                ai_session_id, sizeof(ai_session_id)) &&
+                            network_json_get_string(ai_http_response,
+                                ai_http_response_length, "session_token",
+                                ai_session_token, sizeof(ai_session_token))) {
                             ai_session_created = 1;
                             serial_write("AI_GATEWAY_SESSION_CREATED\n");
+                        }
+                        if (ai_tcp_stage == 2 && !ai_plan_received &&
+                            network_text_contains(ai_http_response,
+                                ai_http_response_length, "\"execution_status\"") &&
+                            network_text_contains(ai_http_response,
+                                ai_http_response_length, "proposal_only") &&
+                            network_text_contains(ai_http_response,
+                                ai_http_response_length, "\"plan\"")) {
+                            ai_plan_received = 1;
+                            serial_write("AI_GATEWAY_PLAN_RECEIVED\n");
                         }
                     }
                     if ((flags & NETWORK_TCP_FIN) != 0)
@@ -1007,6 +1118,18 @@ static void network_poll(void) {
                         ai_tcp_connected = 0;
                         ai_tcp_syn_sent = 0;
                         ai_tcp_local_port = 49153;
+                        ai_tcp_remote_sequence = 0;
+                        ai_http_response_length = 0;
+                        for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+                            ai_http_response[i] = 0;
+                        network_ai_tcp_connect();
+                    } else if ((flags & NETWORK_TCP_FIN) != 0 &&
+                               ai_tcp_stage == 1 && ai_session_created &&
+                               !ai_plan_requested) {
+                        ai_tcp_stage = 2;
+                        ai_tcp_connected = 0;
+                        ai_tcp_syn_sent = 0;
+                        ai_tcp_local_port = 49154;
                         ai_tcp_remote_sequence = 0;
                         ai_http_response_length = 0;
                         for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
