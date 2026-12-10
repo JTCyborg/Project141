@@ -82,8 +82,8 @@ def call_model_provider(payload: dict[str, Any], timeout: int,
                         max_response_bytes: int) -> dict[str, Any]:
     """Call the selected named provider and normalize its response."""
     request_data = dict(payload)
-    provider_id = ACTIVE_PROVIDER_ID.get() or request_data.pop(
-        "provider_id", _DEFAULT_PROVIDER_ID)
+    payload_provider_id = request_data.pop("provider_id", _DEFAULT_PROVIDER_ID)
+    provider_id = ACTIVE_PROVIDER_ID.get() or payload_provider_id
     if not isinstance(provider_id, str) or provider_id not in _PROVIDER_PROFILES:
         raise ApiError(400, "unknown_provider_profile:" + str(provider_id)[:32])
     profile = _PROVIDER_PROFILES[provider_id]
