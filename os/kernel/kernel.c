@@ -1802,19 +1802,24 @@ static void network_poll(void) {
                                     &destination_port, &sequence,
                                     &acknowledgement, &flags, &tcp_payload,
                                     &tcp_payload_length)) {
-                serial_write("TCP_PACKET_RX src_port=");
-                serial_hex(source_port);
-                serial_write(" dst_port=");
-                serial_hex(destination_port);
-                serial_write(" flags=");
-                serial_hex(flags);
-                serial_write(" seq=");
-                serial_hex(sequence);
-                serial_write(" ack=");
-                serial_hex(acknowledgement);
-                serial_write(" payload=");
-                serial_hex(tcp_payload_length);
-                serial_write("\n");
+                /* Pure ACKs are routine TCP flow control. Keep the serial
+                 * trace focused on connection transitions and actual data. */
+                if (tcp_payload_length != 0u ||
+                    (flags & (NETWORK_TCP_SYN | NETWORK_TCP_FIN | NETWORK_TCP_RST)) != 0u) {
+                    serial_write("TCP_PACKET_RX src_port=");
+                    serial_hex(source_port);
+                    serial_write(" dst_port=");
+                    serial_hex(destination_port);
+                    serial_write(" flags=");
+                    serial_hex(flags);
+                    serial_write(" seq=");
+                    serial_hex(sequence);
+                    serial_write(" ack=");
+                    serial_hex(acknowledgement);
+                    serial_write(" payload=");
+                    serial_hex(tcp_payload_length);
+                    serial_write("\n");
+                }
                 if (source_port == 8787 && destination_port == ai_tcp_local_port &&
                     network_ip_equal(source_ip, network_config.gateway)) {
                 if (!ai_tcp_connected && ai_tcp_syn_sent &&
