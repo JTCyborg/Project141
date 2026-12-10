@@ -79,6 +79,7 @@ static void serial_u32(uint32_t value) {
 }
 
 static void fb_agent_refresh(void);
+static void network_ai_tcp_connect(void);
 static void fb_plan_step_render(uint32_t index, const char *status,
                                 const char *id, const char *kind);
 
@@ -867,8 +868,22 @@ static void console_execute(void) {
             ollama_selected_model = index - 1u;
             console_message(ollama_models[ollama_selected_model]);
             serial_write("OLLAMA_MODEL_SELECTED name=");
+            serial_write("\n");
+            ai_tcp_stage = 6;
+            ai_tcp_connected = 0;
+            ai_tcp_syn_sent = 0;
+            ai_tcp_local_port = 49160u;
+            ai_tcp_remote_sequence = 0;
+            ai_tcp_local_sequence = 0x14106010u;
+            ai_http_response_length = 0;
+            for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+                ai_http_response[i] = 0;
+            ai_plan_received = 0;
+            serial_write("OLLAMA_CHAT_REQUEST_START model=");
             serial_write(ollama_models[ollama_selected_model]);
             serial_write("\n");
+            fb_progress(1, "OLLAMA: REQUESTING INITIAL AGENT PLAN", rgb(235, 190, 90));
+            network_ai_tcp_connect();
         }
     } else if (command_equals(command_line, "CLEAR")) {
         fb_fill(0, fb.height - 112 * fb.scale, fb.width,
@@ -1037,6 +1052,8 @@ static uint32_t ai_tcp_remote_sequence;
 /* Keep the complete HTTP response, including larger model-generated plans. */
 static char ai_http_response[65536];
 static uint32_t ai_http_response_length;
+static uint8_t ai_ollama_chat_request[4096];
+static char ai_ollama_chat_content[8192];
 
 static int network_ip_equal(const uint8_t *a, const uint8_t *b) {
     for (uint32_t i = 0; i < 4; ++i)
@@ -1717,6 +1734,116 @@ static void ollama_render_model_list(void) {
     serial_u32(ollama_model_count); serial_write("\n");
 }
 
+static uint16_t ollama_build_chat_request(uint8_t *out, uint16_t capacity) {
+    static const char system_prompt[] =
+        "You are the planning component for Project141, a native x86-64 OS agent. "
+        "Return only a JSON object with keys summary and steps. "
+        "steps must contain 1 to 5 objects with id, kind, description. "
+        "Allowed kind values: inspect, design, write_source_proposal, build, test, review. "
+        "Make steps dependency ordered, concrete and safe. Never propose formatting, "
+        "partitioning, or destructive writes to physical disks.";
+    static const char user_prompt[] =
+        "Create the first practical development plan for Project141's native agent. "
+        "The kernel has a native task queue, workspace and audit journal, plus direct "
+        "Ollama networking. Identify the next small implementation milestones. "
+        "Return JSON only: {\"summary\":\"...\",\"steps\":[{\"id\":\"step-1\","
+        "\"kind\":\"inspect\",\"description\":\"...\"}]}";
+    if (!out || capacity < 1024u || ollama_selected_model >= ollama_model_count)
+        return 0;
+    uint16_t n = 256u;
+    n = network_append_text((char *)out, n, "{\"model\":");
+    n = network_append_json_string((char *)out, n, capacity,
+                                   ollama_models[ollama_selected_model]);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n,
+        ",\"stream\":false,\"format\":\"json\",\"messages\":[{\"role\":\"system\",\"content\":");
+    if (!n) return 0;
+    n = network_append_json_string((char *)out, n, capacity, system_prompt);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n,
+        "},{\"role\":\"user\",\"content\":");
+    if (!n) return 0;
+    n = network_append_json_string((char *)out, n, capacity, user_prompt);
+    if (!n) return 0;
+    n = network_append_text((char *)out, n, "}]}" );
+    if (!n || n <= 256u) return 0;
+    uint16_t body_length = (uint16_t)(n - 256u);
+    char header[256]; uint16_t h = 0;
+    h = network_append_text(header, h,
+        "POST /api/chat HTTP/1.1\r\n"
+        "Host: 192.168.1.133:11434\r\n"
+        "Content-Type: application/json\r\n"
+        "Accept: application/json\r\n"
+        "Content-Length: ");
+    h = network_append_decimal(header, h, body_length);
+    h = network_append_text(header, h, "\r\nConnection: close\r\n\r\n");
+    if ((uint32_t)h + body_length > capacity) return 0;
+    for (uint32_t i = 0; i < body_length; ++i)
+        out[h + i] = out[256u + i];
+    for (uint32_t i = 0; i < h; ++i) out[i] = (uint8_t)header[i];
+    return (uint16_t)(h + body_length);
+}
+
+static int ollama_accept_chat_plan(void) {
+    if (!network_http_response_complete(ai_http_response,
+                                        ai_http_response_length))
+        return 0;
+    uint32_t body = 0;
+    for (uint32_t i = 0; i + 3u < ai_http_response_length; ++i) {
+        if (ai_http_response[i] == '\r' && ai_http_response[i+1u] == '\n' &&
+            ai_http_response[i+2u] == '\r' && ai_http_response[i+3u] == '\n') {
+            body = i + 4u;
+            break;
+        }
+    }
+    if (!body || !network_json_get_string(ai_http_response + body,
+            ai_http_response_length - body, "content",
+            ai_ollama_chat_content, sizeof(ai_ollama_chat_content)))
+        return 0;
+    uint32_t content_length = 0;
+    while (content_length < sizeof(ai_ollama_chat_content) &&
+           ai_ollama_chat_content[content_length]) ++content_length;
+    if (!network_json_get_string(ai_ollama_chat_content, content_length,
+            "summary", ai_plan_summary, sizeof(ai_plan_summary)))
+        return 0;
+    int parsed = network_json_parse_plan_steps(ai_ollama_chat_content,
+        content_length, ai_plan_steps,
+        sizeof(ai_plan_steps) / sizeof(ai_plan_steps[0]));
+    if (parsed <= 0) return 0;
+    agent_plan_reset();
+    for (int i = 0; i < parsed; ++i) {
+        if (!agent_plan_add(ai_plan_steps[i].id, ai_plan_steps[i].kind,
+                            ai_plan_steps[i].description)) {
+            agent_plan_reset();
+            return 0;
+        }
+    }
+    if (!agent_plan_finalize()) {
+        agent_plan_reset();
+        return 0;
+    }
+    ai_plan_step_count = (uint32_t)parsed;
+    ai_plan_received = 1;
+    fb_progress(1, "OLLAMA INFERENCE COMPLETE - NATIVE PLAN READY", rgb(95, 210, 160));
+    fb_progress(2, "AGENT PLAN SUMMARY", rgb(170, 205, 238));
+    fb_progress(3, ai_plan_summary, rgb(95, 210, 160));
+    fb_progress(4, "NATIVE AGENT TASK QUEUE", rgb(170, 205, 238));
+    serial_write("OLLAMA_CHAT_PLAN_READY steps=");
+    serial_u32(ai_plan_step_count);
+    serial_write(" summary=");
+    serial_write(ai_plan_summary);
+    serial_write("\n");
+    serial_agent_progress("PLAN_LOADED");
+    for (uint32_t i = 0; i < ai_plan_step_count; ++i) {
+        serial_agent_step(i, "PENDING", ai_plan_steps[i].id,
+                          ai_plan_steps[i].kind, ai_plan_steps[i].description);
+        fb_plan_step_render(i, "PENDING", ai_plan_steps[i].id,
+                            ai_plan_steps[i].kind);
+    }
+    serial_write("AI_AGENT_WAITING_FOR_NATIVE_EXECUTOR\n");
+    return 1;
+}
+
 static void network_ai_tcp_connect(void) {
     if (ai_tcp_syn_sent || !router_mac_ready || !network_config.configured)
         return;
@@ -1964,6 +2091,11 @@ static void network_poll(void) {
                     uint16_t request_length = ai_tcp_stage == 0 ?
                         (uint16_t)(sizeof(health_request) - 1u) :
                         (uint16_t)(sizeof(session_request) - 1u);
+                    if (ai_tcp_stage == 6) {
+                        request_length = ollama_build_chat_request(
+                            ai_ollama_chat_request, sizeof(ai_ollama_chat_request));
+                        request = ai_ollama_chat_request;
+                    }
                     if (ai_tcp_stage == 2) {
                         request_length = network_ai_build_plan_request(
                             plan_request, sizeof(plan_request));
@@ -1995,7 +2127,9 @@ static void network_poll(void) {
                         fb_progress(1, "OLLAMA: TCP CONNECTED", rgb(95, 210, 160));
                         serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
                         if (ai_tcp_stage == 0)
-                            serial_write("AI_GATEWAY_HTTP_HEALTH_REQUEST_TX\n");
+                            serial_write("OLLAMA_HTTP_MODEL_CATALOG_REQUEST_TX\n");
+                        else if (ai_tcp_stage == 6)
+                            serial_write("OLLAMA_HTTP_CHAT_REQUEST_TX bytes=");
                         else if (ai_tcp_stage == 1)
                             serial_write("AI_GATEWAY_HTTP_SESSION_REQUEST_TX\n");
                         else if (ai_tcp_stage == 2) {
@@ -2010,6 +2144,10 @@ static void network_poll(void) {
                             ai_iteration_requested = 1;
                             fb_progress(23, "AI ITERATION: SOURCE SNAPSHOT SENT", rgb(235, 190, 90));
                             serial_write("AI_GATEWAY_HTTP_ITERATION_REQUEST_TX bytes=");
+                            serial_hex(request_length);
+                            serial_write("\n");
+                        }
+                        if (ai_tcp_stage == 6) {
                             serial_hex(request_length);
                             serial_write("\n");
                         }
@@ -2056,6 +2194,21 @@ static void network_poll(void) {
                         if (copy != tcp_payload_length)
                             serial_write("OLLAMA_HTTP_RESPONSE_BUFFER_FULL\n");
                         ai_tcp_remote_sequence += tcp_payload_length;
+                        if (ai_tcp_stage == 6 &&
+                            network_text_contains(ai_http_response,
+                                ai_http_response_length, "HTTP/1.1 ")) {
+                            uint32_t status_pos = 0;
+                            while (status_pos + 9u < ai_http_response_length &&
+                                   !(ai_http_response[status_pos] == '\r' &&
+                                     ai_http_response[status_pos + 1u] == '\n'))
+                                ++status_pos;
+                            if (status_pos + 9u < ai_http_response_length) {
+                                serial_write("OLLAMA_CHAT_HTTP_STATUS ");
+                                for (uint32_t j = 9; j < status_pos; ++j)
+                                    serial_putc(ai_http_response[j]);
+                                serial_write("\n");
+                            }
+                        }
                         if (ai_tcp_stage == 2 &&
                             network_text_contains(ai_http_response,
                                 ai_http_response_length, "HTTP/1.1 ")) {
@@ -2172,6 +2325,24 @@ static void network_poll(void) {
                         serial_hex(ai_http_response_length);
                         serial_write("\n");
                         ++ai_tcp_remote_sequence;
+                        if (ai_tcp_stage == 6) {
+                            if (ollama_accept_chat_plan()) {
+                                serial_write("OLLAMA_CHAT_RESPONSE_ACCEPTED\n");
+                            } else {
+                                fb_progress(1, "OLLAMA CHAT RESPONSE OR PLAN INVALID", rgb(240, 110, 110));
+                                serial_write("OLLAMA_CHAT_PLAN_PARSE_FAILED bytes=");
+                                serial_u32(ai_http_response_length);
+                                serial_write("\n");
+                                for (uint32_t i = 0; i < ai_http_response_length; ++i) {
+                                    uint8_t ch = (uint8_t)ai_http_response[i];
+                                    serial_putc((ch >= 32u && ch <= 126u) ? (char)ch : '.');
+                                }
+                                serial_write("\n");
+                            }
+                            ai_tcp_stage = 5;
+                            ai_tcp_connected = 0;
+                            ai_tcp_syn_sent = 0;
+                        }
                         if (ai_tcp_stage == 0 && !ollama_models_loaded) {
                             if (ollama_parse_model_list()) {
                                 ollama_render_model_list();
