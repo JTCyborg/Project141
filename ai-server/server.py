@@ -199,7 +199,7 @@ def model_task(step: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any
                 "status, exit code, bounded content length, and deterministic content hash. "
                 "Reject invalid pointers, enums, unterminated strings, oversized content, "
                 "and appends after capacity is reached; never overwrite old records. "
-                "No heap, libc, filesystem, network, or physical disk access. Contents are "
+                "No heap, libc, filesystem, network, disk I/O, or hardware access. Contents are "
                 "volatile and are lost on reboot. The next proposal step will implement "
                 "the design in complete freestanding C files."
             ),
