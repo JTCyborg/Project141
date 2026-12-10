@@ -31,6 +31,8 @@ jobs:
           build/out/test_audit
           cc -std=c11 -Wall -Wextra -Werror -Ios/platform tests/test_disk_inventory.c os/platform/disk_inventory.c -o build/out/test_disk_inventory
           build/out/test_disk_inventory
+          cc -std=c11 -Wall -Wextra -Werror -Ios/storage tests/test_raw_journal.c os/storage/raw_journal.c -o build/out/test_raw_journal
+          build/out/test_raw_journal
 
       - name: Run agent/server API tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
