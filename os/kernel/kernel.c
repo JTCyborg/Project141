@@ -21,6 +21,7 @@
 #include "workspace.h"
 #include "executor.h"
 #include "audit.h"
+#include "provider.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -971,12 +972,26 @@ static void console_audit_dump(void) {
 static void console_execute(void) {
     command_line[command_length] = 0;
     if (command_equals(command_line, "HELP")) {
-        console_message("HELP INFO AUDIT CLEAR AI PROVIDER [ID] MODEL [NUMBER]");
+        console_message("HELP INFO AUDIT CLEAR AI CONNECTIONS AI PROVIDER MODEL [NUMBER]");
     } else if (command_equals(command_line, "AUDIT")) {
         console_audit_dump();
         console_message("AUDIT DUMP SENT TO COM1");
     } else if (command_equals(command_line, "INFO")) {
         console_message("X86-64 KERNEL / LIMINE / FRAMEBUFFER + COM1");
+    } else if (command_equals(command_line, "AI CONNECTIONS") ||
+               command_equals(command_line, "AI PROVIDERS")) {
+        ai_provider_selection_active = 1u;
+        ai_provider_selected_index = 0u;
+        ai_provider_menu_redraw();
+        serial_write("AI_CONNECTIONS_SCREEN_OPEN\n");
+    } else if (command_equals(command_line, "AI MODELS")) {
+        if (ollama_models_loaded) {
+            ollama_model_selection_active = 1u;
+            ollama_model_menu_redraw();
+            serial_write("AI_MODEL_SCREEN_OPEN provider=OLLAMA\n");
+        } else {
+            console_message("MODEL CATALOG NOT LOADED - SELECT OLLAMA FIRST");
+        }
     } else if (command_equals(command_line, "AI PROVIDER")) {
         char status[48] = "AI PROVIDER: ";
         uint32_t status_length = 13;
@@ -1066,6 +1081,18 @@ static void keyboard_process_scancode(uint8_t scan) {
         return;
     }
     if ((scan & 0x80) != 0) return;
+    if (scan == 0x01 && ai_provider_selection_active) {
+        ai_provider_selection_active = 0u;
+        console_message("AI CONNECTIONS CLOSED");
+        console_draw_prompt();
+        return;
+    }
+    if (scan == 0x01 && ollama_model_selection_active) {
+        ollama_model_selection_active = 0u;
+        console_message("AI MODEL LIST CLOSED");
+        console_draw_prompt();
+        return;
+    }
     if (ai_provider_selection_active) {
         if (scan >= 0x02 && scan <= 0x07) {
             ai_provider_selected_index = (uint32_t)(scan - 0x02u);
@@ -2028,10 +2055,13 @@ static const char *ai_provider_names[6] = {
 };
 
 static void ai_provider_menu_redraw(void) {
+    static const char *auth_names[] = {
+        "NONE", "BEARER TOKEN", "QUERY API KEY", "ANTHROPIC API KEY"
+    };
     if (!framebuffer_active) return;
-    fb_progress(1, "SELECT AI PROVIDER - NO DEFAULT PROVIDER", rgb(235, 190, 90));
-    fb_progress(2, "ARROWS + ENTER TO SELECT / KEYS 1-6", rgb(170, 205, 238));
-    for (uint32_t i = 0; i < 6u; ++i) {
+    fb_progress(1, "AI CONNECTIONS - PROVIDER CATALOG", rgb(235, 190, 90));
+    fb_progress(2, "UP/DOWN SELECT  ENTER CONNECT  ESC CLOSE", rgb(170, 205, 238));
+    for (uint32_t i = 0; i < P141_AI_PROVIDER_COUNT; ++i) {
         char line[112]; uint32_t n = 0;
         line[n++] = (i == ai_provider_selected_index) ? '>' : ' ';
         line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
@@ -2041,8 +2071,39 @@ static void ai_provider_menu_redraw(void) {
         fb_progress(3u + i, line, i == ai_provider_selected_index
             ? rgb(95, 210, 160) : rgb(170, 205, 238));
     }
-    fb_progress(10, "CLOUD PROVIDERS REQUIRE NATIVE HTTPS/TLS", rgb(235, 190, 90));
-    fb_progress(11, "FREE TIERS HAVE QUOTAS; NOT UNLIMITED", rgb(170, 205, 238));
+
+    const struct p141_ai_provider_definition *profile =
+        p141_ai_provider_get((enum p141_ai_provider_id)ai_provider_selected_index);
+    if (profile) {
+        char line[256]; uint32_t n = 0;
+        line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "SERVER: ");
+        fb_append_text(line, sizeof(line), &n, profile->default_host);
+        fb_append_text(line, sizeof(line), &n, ":");
+        fb_append_u32(line, sizeof(line), &n, profile->default_port);
+        fb_progress(10, line, rgb(170, 205, 238));
+
+        n = 0; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "AUTH: ");
+        fb_append_text(line, sizeof(line), &n,
+            (uint32_t)profile->auth < 4u ? auth_names[profile->auth] : "UNKNOWN");
+        fb_append_text(line, sizeof(line), &n, "   TRANSPORT: ");
+        fb_append_text(line, sizeof(line), &n,
+            profile->tls_required ? "HTTPS/TLS REQUIRED" : "HTTP");
+        fb_progress(11, line, rgb(170, 205, 238));
+
+        n = 0; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "MODEL CATALOG: ");
+        fb_append_text(line, sizeof(line), &n, profile->models_path);
+        fb_progress(12, line, rgb(170, 205, 238));
+
+        n = 0; line[0] = 0;
+        fb_append_text(line, sizeof(line), &n, "CHAT API: ");
+        fb_append_text(line, sizeof(line), &n, profile->chat_path);
+        fb_progress(13, line, rgb(170, 205, 238));
+    }
+    fb_progress(14, "CLOUD TLS IS NOT YET AVAILABLE; NO CLOUD REQUEST IS SENT",
+                rgb(235, 190, 90));
 }
 
 static void ai_provider_confirm(const char *input_method) {
