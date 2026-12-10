@@ -1119,8 +1119,11 @@ static void keyboard_process_scancode(uint8_t scan) {
                 else if (scan == 0x50 &&
                          ai_provider_selected_index + 1u < P141_AI_PROVIDER_COUNT)
                     ++ai_provider_selected_index;
-                else if (scan == 0x1c)
+                else if (scan == 0x1c) {
+                    ai_provider_feedback[0] = 0;
                     ai_provider_confirm("arrows-enter");
+                    return;
+                }
             }
             ai_provider_feedback[0] = 0;
             ai_provider_menu_redraw();
@@ -1225,6 +1228,7 @@ static void keyboard_process_scancode(uint8_t scan) {
 
     if (scan == 0x01 && ollama_model_selection_active) {
         ollama_model_selection_active = 0u;
+        ai_connection_screen_clear();
         console_message("AI MODEL LIST CLOSED");
         console_draw_prompt();
         return;
@@ -2539,20 +2543,11 @@ static void ai_provider_confirm(const char *input_method) {
     }
 }
 static void ollama_render_model_list(void) {
-    fb_progress(1, "OLLAMA API CONNECTED - MODEL CATALOG", rgb(95, 210, 160));
-    fb_progress(2, "ARROWS + ENTER TO SELECT / KEYS 1-8", rgb(170, 205, 238));
-    ollama_models_loaded = 1;
-    ollama_model_selection_active = 1;
-    ollama_selected_model = 0;
+    ollama_models_loaded = 1u;
+    ollama_model_selection_active = 1u;
+    ollama_selected_model = 0u;
+    ollama_model_menu_redraw();
     for (uint32_t i = 0; i < ollama_model_count; ++i) {
-        char line[128]; uint32_t n = 0;
-        line[n++] = (i == ollama_selected_model) ? '>' : ' ';
-        line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
-        for (uint32_t j = 0; ollama_models[i][j] && n + 1u < sizeof(line); ++j)
-            line[n++] = ollama_models[i][j];
-        line[n] = 0;
-        fb_progress(3u + i, line, (i == ollama_selected_model)
-            ? rgb(95, 210, 160) : rgb(170, 205, 238));
         serial_write("OLLAMA_MODEL index="); serial_u32(i + 1u);
         serial_write(" name="); serial_write(ollama_models[i]); serial_write("\n");
     }
@@ -2562,23 +2557,34 @@ static void ollama_render_model_list(void) {
 }
 
 static void ollama_model_menu_redraw(void) {
-    if (!ollama_models_loaded) return;
+    if (!ollama_models_loaded || !framebuffer_active) return;
+    ai_connection_screen_clear();
+    fb_progress(1, "MODELS  [4]  -  OLLAMA MODEL SELECTOR",
+                rgb(235, 190, 90));
+    fb_progress(2, "UP/DOWN: MOVE  ENTER: SELECT MODEL  1-8: QUICK SELECT",
+                rgb(170, 205, 238));
     for (uint32_t i = 0; i < ollama_model_count; ++i) {
-        char line[128]; uint32_t n = 0;
-        line[n++] = (i == ollama_selected_model) ? '>' : ' ';
-        line[n++] = ' '; line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
-        for (uint32_t j = 0; ollama_models[i][j] && n + 1u < sizeof(line); ++j)
-            line[n++] = ollama_models[i][j];
-        line[n] = 0;
-        fb_progress(3u + i, line, (i == ollama_selected_model)
-            ? rgb(95, 210, 160) : rgb(170, 205, 238));
+        char line[128];
+        uint32_t n = 0u;
+        line[0] = 0;
+        fb_append_text(line, sizeof(line), &n,
+                       i == ollama_selected_model ? "> " : "  ");
+        fb_append_u32(line, sizeof(line), &n, i + 1u);
+        fb_append_text(line, sizeof(line), &n, "  ");
+        fb_append_text(line, sizeof(line), &n, ollama_models[i]);
+        fb_progress(3u + i, line, i == ollama_selected_model
+                    ? rgb(95, 210, 160) : rgb(170, 205, 238));
     }
+    fb_progress(13, "ENTER: USE SELECTED MODEL",
+                rgb(95, 210, 160));
+    fb_progress(14, "ESC: RETURN TO CONSOLE",
+                rgb(170, 205, 238));
 }
-
 static void ollama_model_confirm(const char *input_method) {
     if (!ollama_models_loaded || ollama_selected_model >= ollama_model_count)
         return;
     ollama_model_selection_active = 0;
+    ai_connection_screen_clear();
     ai_connections_init();
     for (uint32_t i = 0u; i < sizeof(ai_connections[P141_AI_OLLAMA].model); ++i)
         ai_connections[P141_AI_OLLAMA].model[i] =
