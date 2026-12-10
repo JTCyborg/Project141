@@ -75,6 +75,7 @@ clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/platform/disk_inventory.c" -o "$BUILD_D
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/storage/raw_journal.c" -o "$BUILD_DIR/obj/raw_journal.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/storage/ahci_block.c" -o "$BUILD_DIR/obj/ahci_block.o"
 clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/storage/audit_journal.c" -o "$BUILD_DIR/obj/audit_journal.o"
+clang "${COMMON_CFLAGS[@]}" -c "$ROOT/os/storage/agent_state_journal.c" -o "$BUILD_DIR/obj/agent_state_journal.o"
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/arp.c" -o "$BUILD_DIR/obj/arp.o"
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/ipv4.c" -o "$BUILD_DIR/obj/ipv4.o"
 clang "${COMMON_CFLAGS[@]}" -I"$ROOT/os/net" -c "$ROOT/os/net/udp.c" -o "$BUILD_DIR/obj/udp.o"
