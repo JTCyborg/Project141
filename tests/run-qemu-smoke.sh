@@ -37,6 +37,10 @@ fi
 }
 
 mkdir -p "$LOG_DIR"
+# A disposable, unpartitioned disk image is used only to exercise PCI discovery.
+# The kernel currently performs inventory only; no sector writes are issued.
+STORAGE_TEST_DISK="$LOG_DIR/storage-test.raw"
+truncate -s 16M "$STORAGE_TEST_DISK"
 run_case() {
     local name="$1"
     shift
@@ -44,7 +48,9 @@ run_case() {
     rm -f "$log"
     set +e
     timeout --kill-after=2s 8s qemu-system-x86_64 -machine q35 -m 256M -cdrom "$ISO" -boot d \
-        -display none -vga std -serial "file:$log" -monitor none -no-reboot -no-shutdown "$@"
+        -display none -vga std -serial "file:$log" -monitor none -no-reboot -no-shutdown \
+        -drive "if=none,id=storage_test,format=raw,file=$STORAGE_TEST_DISK" \
+        -device virtio-blk-pci,drive=storage_test "$@"
     local status=$?
     set -e
     if [[ $status -ne 0 && $status -ne 124 && $status -ne 137 ]]; then
@@ -63,6 +69,11 @@ run_case() {
         return 1
     fi
 
+    if ! grep -q "VIRTIO_BLOCK_FOUND" "$log"; then
+        echo "$name: VirtIO block PCI device was not detected" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
     if ! grep -q "PMM_READY" "$log"; then
         echo "$name: physical memory manager initialization marker not found" >&2
         cat "$log" >&2 || true
