@@ -406,29 +406,27 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                 raise ApiError(502, "inspect_missing_message")
             value = decode_model_object(message.get("content"),
                                         choices[0].get("finish_reason"))
-            model_findings = value.get("findings")
-            if not isinstance(model_findings, list) or len(model_findings) > 12:
-                raise ApiError(502, "inspect_invalid_findings")
+            model_excerpts = value.get("excerpts")
+            if not isinstance(model_excerpts, list) or len(model_excerpts) > 8:
+                raise ApiError(502, "inspect_invalid_excerpts")
             verified: list[str] = []
             rejected = 0
-            for finding in model_findings:
-                if not isinstance(finding, dict):
+            for excerpt in model_excerpts:
+                if not isinstance(excerpt, dict):
                     rejected += 1
                     continue
-                claim, evidence = finding.get("claim"), finding.get("evidence")
-                if (not isinstance(claim, str) or not claim.strip() or len(claim) > 500
-                        or not isinstance(evidence, str) or not evidence
+                evidence = excerpt.get("evidence")
+                if (not isinstance(evidence, str) or not evidence
                         or len(evidence) > 500 or evidence not in content):
                     rejected += 1
                     continue
-                line_number = content.count("\n", 0, content.find(evidence)) + 1
+                line_number = content.count("\\n", 0, content.find(evidence)) + 1
                 verified.append(path + ":L" + str(line_number) +
-                                " [MODEL_CLAIM; QUOTE_MATCH] " + claim.strip() +
-                                ' | exact_quote="' + evidence.replace('"', '\\"') + '"')
+                                " [SOURCE_EXCERPT; EXACT_MATCH] " + evidence)
             if verified:
                 findings.extend(verified)
             else:
-                findings.append(path + ": no claims passed exact-quotation verification")
+                findings.append(path + ": no source excerpts passed exact-match validation")
             print("project141-ai-server: MODEL_INSPECT_FILE "
                   "index=" + str(index) + "/" + str(len(files_to_inspect)) +
                   " path=" + path + " verified=" + str(len(verified)) +
