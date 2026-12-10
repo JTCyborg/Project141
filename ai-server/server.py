@@ -193,7 +193,7 @@ def model_plan(goal: str, inventory: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(message, dict):
                 raise ApiError(502, "model_plan_missing_message")
             model_content = message.get("content")
-            last_preview = str(model_content)[:700].replace("\\n", " ")
+            last_preview = str(model_content)[:700].replace("\n", " ")
             value = decode_model_object(model_content, choice.get("finish_reason")
             )
             try:
@@ -302,7 +302,7 @@ def decode_model_object(content: Any, finish_reason: Any = None) -> dict[str, An
             lines = lines[1:]
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
-        text = "\\n".join(lines).strip()
+        text = "\n".join(lines).strip()
     decoder = json.JSONDecoder()
     candidates = [0] + [i for i, char in enumerate(text) if char == "{"]
     for start in candidates:
@@ -312,7 +312,7 @@ def decode_model_object(content: Any, finish_reason: Any = None) -> dict[str, An
             continue
         if isinstance(value, dict):
             return value
-    preview = text[:600].replace("\\n", " ")
+    preview = text[:600].replace("\n", " ")
     reason = f"; finish_reason={finish_reason}" if finish_reason is not None else ""
     raise ApiError(502, "model_iteration_invalid_json" + reason + "; preview=" + preview)
 
@@ -420,7 +420,7 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                         or len(evidence) > 500 or evidence not in content):
                     rejected += 1
                     continue
-                line_number = content.count("\\n", 0, content.find(evidence)) + 1
+                line_number = content.count("\n", 0, content.find(evidence)) + 1
                 verified.append(path + ":L" + str(line_number) +
                                 " [SOURCE_EXCERPT; EXACT_MATCH] " + evidence)
             if verified:
@@ -520,7 +520,7 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
             if not isinstance(message, dict):
                 raise ApiError(502, "model_iteration_missing_message")
             content = message.get("content")
-            last_preview = str(content)[:700].replace("\\n", " ")
+            last_preview = str(content)[:700].replace("\n", " ")
             value = decode_model_object(content, choice.get("finish_reason"))
             try:
                 validated = validate_iteration(value)
