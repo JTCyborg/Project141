@@ -67,6 +67,49 @@ static void serial_hex(uint64_t value) {
     }
 }
 
+static void serial_u32(uint32_t value) {
+    char digits[10];
+    uint32_t used = 0;
+    if (value == 0u) { serial_putc('0'); return; }
+    while (value != 0u && used < sizeof(digits)) {
+        digits[used++] = (char)('0' + (value % 10u));
+        value /= 10u;
+    }
+    while (used != 0u) serial_putc(digits[--used]);
+}
+
+static void serial_agent_progress(const char *event) {
+    uint32_t total=agent_plan_count();
+    uint32_t done=agent_plan_count_state(AGENT_STEP_SUCCEEDED);
+    uint32_t failed=agent_plan_count_state(AGENT_STEP_FAILED);
+    uint32_t blocked=agent_plan_count_state(AGENT_STEP_BLOCKED);
+    uint32_t running=agent_plan_count_state(AGENT_STEP_CLAIMED);
+    uint32_t pending=agent_plan_count_state(AGENT_STEP_READY);
+    uint32_t remaining=total-done-failed-blocked;
+    serial_write("[AGENT] "); serial_write(event);
+    serial_write(" | done="); serial_u32(done); serial_write("/"); serial_u32(total);
+    serial_write(" | failed="); serial_u32(failed);
+    serial_write(" | blocked="); serial_u32(blocked);
+    serial_write(" | running="); serial_u32(running);
+    serial_write(" | pending="); serial_u32(pending);
+    serial_write(" | remaining="); serial_u32(remaining);
+    serial_write("\n");
+}
+
+static void serial_agent_step(uint32_t index,const char *status,
+                              const char *id,const char *kind,
+                              const char *description) {
+    serial_write("[AGENT] STEP "); serial_u32(index+1u);
+    serial_write("/"); serial_u32(agent_plan_count());
+    serial_write(" "); serial_write(status);
+    serial_write(" id="); serial_write(id);
+    serial_write(" kind="); serial_write(kind);
+    serial_write("\n");
+    if(description && description[0]) {
+        serial_write("        "); serial_write(description); serial_write("\n");
+    }
+}
+
 static void serial_disk_inventory(const char *bus, uint32_t port,
                                    const struct disk_inventory *inventory) {
     serial_write("DISK_INVENTORY bus=");
@@ -1485,11 +1528,11 @@ static void network_ai_advance_plan(void) {
                      "completed", AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_OK) {
         serial_write("AI_AUDIT_OUTCOME_RECORD_FAILED\n");
     }
-    serial_write("AI_AGENT_STEP_COMPLETED index=");
-    serial_hex(ai_selected_step_index + 1u);
-    serial_write(" id=");
-    serial_write(ai_plan_steps[ai_selected_step_index].id);
-    serial_write("\n");
+    serial_agent_step(ai_selected_step_index, "DONE",
+        ai_plan_steps[ai_selected_step_index].id,
+        ai_plan_steps[ai_selected_step_index].kind,
+        ai_plan_steps[ai_selected_step_index].description);
+    serial_agent_progress("TASK_COMPLETED");
 
     uint32_t next_index = 0;
     const struct agent_plan_step *next_step = 0;
@@ -1504,13 +1547,9 @@ static void network_ai_advance_plan(void) {
     }
 
     ai_selected_step_index = next_index;
-    serial_write("AI_AGENT_TASK_SELECTED index=");
-    serial_hex(next_index + 1u);
-    serial_write(" id=");
-    serial_write(next_step->id);
-    serial_write(" kind=");
-    serial_write(next_step->kind);
-    serial_write("\n");
+    serial_agent_step(next_index, "RUNNING",
+        next_step->id, next_step->kind, next_step->description);
+    serial_agent_progress("TASK_STARTED");
     if (audit_append(0u, AUDIT_EVENT_TASK_IDENTITY, next_step->id,
                      next_step->kind, AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_OK) {
         serial_write("AI_AUDIT_TASK_RECORD_FAILED\n");
@@ -1519,9 +1558,10 @@ static void network_ai_advance_plan(void) {
     /* No native build/test executor exists yet. Keep such a step claimed. */
     if (network_text_equal(next_step->kind, "build") ||
         network_text_equal(next_step->kind, "test")) {
-        serial_write("AI_AGENT_STEP_BLOCKED_NO_NATIVE_JOB_EXECUTOR kind=");
-        serial_write(next_step->kind);
-        serial_write("\n");
+        (void)agent_plan_block(next_index);
+        serial_agent_step(next_index, "BLOCKED: NO NATIVE JOB EXECUTOR",
+            next_step->id, next_step->kind, next_step->description);
+        serial_agent_progress("TASK_BLOCKED");
         if (audit_append(0u, AUDIT_EVENT_TASK_OUTCOME, next_step->id,
                          "blocked-no-native-job-executor", AUDIT_STATUS_FAILURE,
                          -2, 0, 0u) != AUDIT_OK) {
@@ -1856,19 +1896,16 @@ static void network_poll(void) {
                             serial_write("AI_PLAN_SUMMARY ");
                             serial_write(ai_plan_summary[0] ? ai_plan_summary : "(empty)");
                             serial_write("\nAI_PLAN_STEP_COUNT ");
-                            serial_hex(ai_plan_step_count);
+                            serial_u32(ai_plan_step_count);
                             serial_write("\n");
+                            serial_write("\n========== AGENT EXECUTION PLAN ==========\n");
+                            serial_agent_progress("PLAN_LOADED");
                             for (uint32_t step_i = 0;
                                  step_i < ai_plan_step_count; ++step_i) {
-                                serial_write("AI_PLAN_STEP index=");
-                                serial_hex(step_i + 1u);
-                                serial_write(" id=");
-                                serial_write(ai_plan_steps[step_i].id);
-                                serial_write(" kind=");
-                                serial_write(ai_plan_steps[step_i].kind);
-                                serial_write(" description=");
-                                serial_write(ai_plan_steps[step_i].description);
-                                serial_write("\n");
+                                serial_agent_step(step_i, "PENDING",
+                                    ai_plan_steps[step_i].id,
+                                    ai_plan_steps[step_i].kind,
+                                    ai_plan_steps[step_i].description);
                                 fb_progress(7u + step_i,
                                     ai_plan_steps[step_i].description,
                                     rgb(95, 210, 160));
@@ -1877,13 +1914,10 @@ static void network_poll(void) {
                             const struct agent_plan_step *selected_step = 0;
                             if (agent_plan_claim_next(&selected_index, &selected_step) == 1) {
                                 ai_selected_step_index = selected_index;
-                                serial_write("AI_AGENT_TASK_SELECTED index=");
-                                serial_hex(selected_index + 1u);
-                                serial_write(" id=");
-                                serial_write(selected_step->id);
-                                serial_write(" kind=");
-                                serial_write(selected_step->kind);
-                                serial_write("\n");
+                                serial_agent_step(selected_index, "RUNNING",
+                                    selected_step->id, selected_step->kind,
+                                    selected_step->description);
+                                serial_agent_progress("TASK_STARTED");
                                 if (audit_append(0u, AUDIT_EVENT_TASK_IDENTITY,
                                         selected_step->id, selected_step->kind,
                                         AUDIT_STATUS_PENDING, 0, 0, 0u) != AUDIT_OK) {
@@ -2901,7 +2935,10 @@ void _start(void) {
         serial_write("FRAMEBUFFER_UNAVAILABLE\n");
     }
 
-    serial_write("PROJECT141_BOOT_OK\n");
+    serial_write("============================================================\n");
+    serial_write("PROJECT141 BOOT | kernel entered | architecture=x86_64\n");
+    serial_write("============================================================\n");
+    serial_write("[BOOT] Limine handoff: OK\n");
     pic_remap_and_unmask();
     pit_init_100hz();
     serial_write("PIC_IRQ0_IRQ1_READY; PIT=100Hz; PS2 keyboard IRQ enabled\n");
