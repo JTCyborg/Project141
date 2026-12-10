@@ -456,8 +456,11 @@ def model_iteration(goal: str, inventory: dict[str, Any], manifest: list[dict[st
     messages = [
         {"role": "system", "content": ITERATION_PROMPT +
             "\nThe JSON keys summary, files, and jobs are all mandatory. summary must be a non-empty plain string; files and jobs must be arrays. Do not return nulls, markdown, or explanatory text outside the JSON object. " +
-            "The user message contains an explicit file index followed by the complete text of each file. You MUST use those contents. " +
-            "You must create the exact required file path and content specified in the system task. The supplied user message contains the selected complete source files. Do not refuse by claiming the files cannot be inspected."},
+            (
+                "The user message contains a source evidence report with exact quotations verified against the supplied workspace files. Use those quotations as the factual basis; distinguish direct source facts from design recommendations, and do not claim that unquoted details were verified."
+                if evidence_report is not None else
+                "The user message contains an explicit file index followed by the complete text of each file. You MUST use those contents. The supplied user message contains the selected complete source files. Do not refuse by claiming the files cannot be inspected."
+            )},
         {"role": "user", "content": user_content},
     ]
     last_error = "unknown"
