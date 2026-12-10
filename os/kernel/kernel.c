@@ -1333,7 +1333,16 @@ static void network_ai_advance_plan(void) {
     ai_tcp_stage = 5; /* Terminal until the next supported step is connected. */
     if (!agent_plan_complete(ai_selected_step_index, 1)) {
         serial_write("AI_AGENT_STEP_COMPLETION_FAILED\n");
+        (void)audit_append(0u, AUDIT_EVENT_TASK_OUTCOME,
+                           ai_plan_steps[ai_selected_step_index].id,
+                           "completion-failed", AUDIT_STATUS_FAILURE,
+                           -1, 0, 0u);
         return;
+    }
+    if (audit_append(0u, AUDIT_EVENT_TASK_OUTCOME,
+                     ai_plan_steps[ai_selected_step_index].id,
+                     "completed", AUDIT_STATUS_SUCCESS, 0, 0, 0u) != AUDIT_OK) {
+        serial_write("AI_AUDIT_OUTCOME_RECORD_FAILED\n");
     }
     serial_write("AI_AGENT_STEP_COMPLETED index=");
     serial_hex(ai_selected_step_index + 1u);
@@ -1372,6 +1381,11 @@ static void network_ai_advance_plan(void) {
         serial_write("AI_AGENT_STEP_BLOCKED_NO_NATIVE_JOB_EXECUTOR kind=");
         serial_write(next_step->kind);
         serial_write("\n");
+        if (audit_append(0u, AUDIT_EVENT_TASK_OUTCOME, next_step->id,
+                         "blocked-no-native-job-executor", AUDIT_STATUS_FAILURE,
+                         -2, 0, 0u) != AUDIT_OK) {
+            serial_write("AI_AUDIT_OUTCOME_RECORD_FAILED\n");
+        }
         return;
     }
 
