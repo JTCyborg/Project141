@@ -38,6 +38,23 @@ int main(void) {
     assert(agent_workspace_count() == AGENT_WORKSPACE_MAX_FILES);
     assert(!agent_workspace_put("os/overflow.c", "z", 1u));
 
+    /* The native workspace must accommodate generated reports in
+     * addition to the preloaded source tree, which can exceed 48 KiB. */
+    agent_workspace_reset();
+    static char large_payload[12000];
+    memset(large_payload, 'R', sizeof(large_payload));
+    for (uint32_t i = 0u; i < 5u; ++i) {
+        char path[AGENT_WORKSPACE_MAX_PATH] = "os/data_00.bin";
+        path[8] = (char)('0' + (i / 10u));
+        path[9] = (char)('0' + (i % 10u));
+        assert(agent_workspace_put(path, large_payload,
+                                   (uint32_t)sizeof(large_payload)));
+    }
+    assert(agent_workspace_total_size() == 60000u);
+    assert(agent_workspace_total_size() > 48u * 1024u);
+    assert(!agent_workspace_put("os/data_05.bin", large_payload,
+                                (uint32_t)sizeof(large_payload)));
+
     static const uint8_t image[] =
         "P141WS1\nFILE os/agent/reload.c 3\nxyz\nEND\n";
     assert(agent_workspace_load(image, (uint32_t)(sizeof(image) - 1u)));
