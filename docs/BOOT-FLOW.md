@@ -28,11 +28,10 @@ inference only. It does not run the agent or own the workspace.
 The current QEMU test confirms that the booted kernel initializes the VirtIO
 network device, obtains network configuration, establishes a TCP connection to
 the Ollama server and retrieves the model catalog through `GET /api/tags`.
-The kernel displays/logs the model names and accepts `MODEL N` as a
-RAM-only selection command.
-
-The next unverified step is sending a prompt to the selected model through
-Ollama `POST /api/chat` and parsing the non-streaming response.
+The kernel now handles `MODEL N` by starting a non-streaming `POST /api/chat`
+request, extracting `message.content` and loading a validated plan into the
+native task queue. This new request/response path is implemented in source;
+a fresh build and live QEMU run are still required to verify it.
 
 ## Recovery and safety
 
