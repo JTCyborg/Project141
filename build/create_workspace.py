@@ -16,7 +16,7 @@ SOURCES = (
     "os/net/tcp.h",
     "os/net/tcp.c",
     "os/platform/virtio_net.h",
-    "os/platform/virtio_net.c",
+    "os/platform/pci.h",
 )
 
 def main() -> int:
