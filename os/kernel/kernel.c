@@ -80,6 +80,7 @@ static void serial_u32(uint32_t value) {
 
 static void fb_agent_refresh(void);
 static void network_ai_tcp_connect(void);
+static void ollama_start_selected_model(void);
 static void fb_plan_step_render(uint32_t index, const char *status,
                                 const char *id, const char *kind);
 
@@ -870,21 +871,7 @@ static void console_execute(void) {
             serial_write("OLLAMA_MODEL_SELECTED name=");
             serial_write(ollama_models[ollama_selected_model]);
             serial_write("\n");
-            ai_tcp_stage = 6;
-            ai_tcp_connected = 0;
-            ai_tcp_syn_sent = 0;
-            ai_tcp_local_port = 49160u;
-            ai_tcp_remote_sequence = 0;
-            ai_tcp_local_sequence = 0x14106010u;
-            ai_http_response_length = 0;
-            for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
-                ai_http_response[i] = 0;
-            ai_plan_received = 0;
-            serial_write("OLLAMA_CHAT_REQUEST_START model=");
-            serial_write(ollama_models[ollama_selected_model]);
-            serial_write("\n");
-            fb_progress(1, "OLLAMA: REQUESTING INITIAL AGENT PLAN", rgb(235, 190, 90));
-            network_ai_tcp_connect();
+            ollama_start_selected_model();
         }
     } else if (command_equals(command_line, "CLEAR")) {
         fb_fill(0, fb.height - 112 * fb.scale, fb.width,
@@ -1843,6 +1830,24 @@ static int ollama_accept_chat_plan(void) {
     }
     serial_write("AI_AGENT_WAITING_FOR_NATIVE_EXECUTOR\n");
     return 1;
+}
+
+static void ollama_start_selected_model(void) {
+    ai_tcp_stage = 6;
+    ai_tcp_connected = 0;
+    ai_tcp_syn_sent = 0;
+    ai_tcp_local_port = 49160u;
+    ai_tcp_remote_sequence = 0;
+    ai_tcp_local_sequence = 0x14106010u;
+    ai_http_response_length = 0;
+    for (uint32_t i = 0; i < sizeof(ai_http_response); ++i)
+        ai_http_response[i] = 0;
+    ai_plan_received = 0;
+    serial_write("OLLAMA_CHAT_REQUEST_START model=");
+    serial_write(ollama_models[ollama_selected_model]);
+    serial_write("\n");
+    fb_progress(1, "OLLAMA: REQUESTING INITIAL AGENT PLAN", rgb(235, 190, 90));
+    network_ai_tcp_connect();
 }
 
 static void network_ai_tcp_connect(void) {
