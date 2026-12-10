@@ -256,7 +256,8 @@ def validate_iteration(value: Any) -> dict[str, Any]:
     if not isinstance(files, list) or len(files) > 5 or not isinstance(jobs, list):
         raise ApiError(502, "invalid_iteration_fields")
     total, seen, checked = 0, set(), []
-    # The native kernel workspace accepts only bounded os/ source paths. Keep\n    # gateway proposals inside the same contract so rejected changes fail early.\n    allowed_roots = ("os/",)
+    # The native kernel workspace accepts only bounded os/ source paths.
+    # Keep gateway proposals inside the same contract so rejected changes fail early.\n    allowed_roots = ("os/",)
     allowed_ext = {".md", ".c", ".h", ".S", ".sh", ".py", ".yml", ".yaml", ".json", ".ld", ".conf", ".txt"}
     import posixpath
     for item in files:
