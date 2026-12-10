@@ -2617,6 +2617,24 @@ void _start(void) {
                 serial_write(port->serial);
                 serial_write("\n");
             }
+            static uint8_t ahci_probe[512];
+            int ahci_read_result = ahci_read_sector(0u, 7u, ahci_probe);
+            static const char ahci_expected[] = "P141_AHCI_LBA7_READ_TEST";
+            uint32_t ahci_marker_ok = (ahci_read_result == 0);
+            for (uint32_t j = 0; ahci_marker_ok &&
+                 j < sizeof(ahci_expected) - 1u; ++j) {
+                if (ahci_probe[j] != (uint8_t)ahci_expected[j])
+                    ahci_marker_ok = 0;
+            }
+            if (ahci_marker_ok) {
+                serial_write("AHCI_LBA7_READ_OK bytes=0x200 marker=1\n");
+            } else {
+                serial_write("AHCI_LBA7_READ_FAILED code=");
+                serial_hex((uint64_t)(uint32_t)(-ahci_read_result));
+                serial_write(" marker=");
+                serial_hex(ahci_marker_ok);
+                serial_write("\n");
+            }
         } else {
             serial_write("AHCI_INIT_FAILED code=");
             serial_hex((uint64_t)(uint32_t)(-ahci_result));
