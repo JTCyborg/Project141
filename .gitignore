@@ -4,3 +4,6 @@ build/tools/
 *.elf
 *.iso
 *.log
+
+# Local provider configuration may contain private endpoints.
+ai-server/provider.json
