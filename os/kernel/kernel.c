@@ -580,6 +580,7 @@ static struct framebuffer_console fb;
 static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
+static char ai_provider_id[16] = "DEFAULT";
 
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
@@ -1000,7 +1001,6 @@ static char ai_task_context[1024];
 static char ai_task_risk[16];
 static char ai_task_execution_mode[32];
 static char ai_session_id[64];
-static char ai_provider_id[16] = "DEFAULT";
 static char ai_session_token[96];
 static char ai_plan_summary[2048];
 struct ai_plan_step {
