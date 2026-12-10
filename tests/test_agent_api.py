@@ -345,11 +345,26 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(response["execution_status"], "bounded_change_set")
         self.assertEqual(response["iteration"]["jobs"], ["python-tests"])
 
-    def test_planner_prioritizes_network_inspection_then_audit_trail(self):
-        network = server.SYSTEM_PROMPT.index("native networking boundary")
-        audit = server.SYSTEM_PROMPT.index("bounded volatile, append-only native agent audit trail")
-        self.assertLess(network, audit)
-        self.assertIn("Do not spend the first step repeating", server.SYSTEM_PROMPT)
+    def test_planner_prioritizes_disk_inventory_then_journal_inspection(self):
+        inventory = server.SYSTEM_PROMPT.index("Inspect the disk inventory interfaces")
+        journal = server.SYSTEM_PROMPT.index("Inspect the raw journal interfaces")
+        self.assertLess(inventory, journal)
+        self.assertIn("480-byte payload limit", server.SYSTEM_PROMPT)
+        self.assertIn("never accept model-supplied shell text", server.SYSTEM_PROMPT)
+
+    def test_stale_network_audit_plan_is_replaced_with_storage_plan(self):
+        plan = server.validate_plan({"summary": "Old network audit plan", "steps": [
+            {"id": "step_1", "kind": "inspect",
+             "description": "Inspect os/net/tcp.h and os/net/tcp.c",
+             "inputs": {}},
+            {"id": "step_2", "kind": "design",
+             "description": "Design a volatile audit trail", "inputs": {}},
+        ]})
+        self.assertEqual(len(plan["steps"]), 9)
+        self.assertIn("os/platform/disk_inventory.h", plan["steps"][0]["description"])
+        self.assertIn("os/storage/raw_journal.h", plan["steps"][1]["description"])
+        self.assertEqual(plan["steps"][2]["kind"], "design")
+        self.assertEqual(plan["steps"][-1]["kind"], "review")
 
     def test_iteration_prompt_is_task_driven_and_allows_inspection_only(self):
         self.assertIn("Treat the task as the sole scope", server.ITERATION_PROMPT)
