@@ -4,7 +4,12 @@
 #define PCI_CONFIG_DATA    0x0cfc
 #define PCI_VENDOR_INVALID 0xffff
 #define PCI_CLASS_NETWORK  0x02
+#define PCI_CLASS_STORAGE  0x01
+#define PCI_SUBCLASS_SATA  0x06
+#define PCI_PROGIF_AHCI    0x01
 #define VIRTIO_VENDOR_ID   0x1af4
+#define VIRTIO_BLOCK_TRANSITIONAL 0x1001
+#define VIRTIO_BLOCK_MODERN       0x1042
 
 static struct pci_scan_info scan_info;
 
@@ -55,6 +60,39 @@ static void record_function(uint8_t bus, uint8_t device, uint8_t function) {
     uint8_t header_type = config8(bus, device, function, 0x0e);
 
     ++scan_info.device_count;
+    if (class_code == PCI_CLASS_STORAGE) {
+        ++scan_info.storage_controller_count;
+        if (vendor == VIRTIO_VENDOR_ID &&
+            (product == VIRTIO_BLOCK_TRANSITIONAL ||
+             product == VIRTIO_BLOCK_MODERN)) {
+            ++scan_info.virtio_block_count;
+            if (!scan_info.has_virtio_block) {
+                scan_info.has_virtio_block = 1;
+                scan_info.first_virtio_block = (struct pci_device_info) {
+                    .bus = bus, .device = device, .function = function,
+                    .vendor_id = vendor, .device_id = product,
+                    .class_code = class_code, .subclass = subclass,
+                    .programming_interface = programming_interface,
+                    .header_type = header_type
+                };
+            }
+        }
+        if (subclass == PCI_SUBCLASS_SATA &&
+            programming_interface == PCI_PROGIF_AHCI) {
+            ++scan_info.ahci_controller_count;
+            if (!scan_info.has_ahci_controller) {
+                scan_info.has_ahci_controller = 1;
+                scan_info.first_ahci_controller = (struct pci_device_info) {
+                    .bus = bus, .device = device, .function = function,
+                    .vendor_id = vendor, .device_id = product,
+                    .class_code = class_code, .subclass = subclass,
+                    .programming_interface = programming_interface,
+                    .header_type = header_type
+                };
+            }
+        }
+    }
+
     if (class_code == PCI_CLASS_NETWORK) {
         ++scan_info.network_controller_count;
         if (vendor == VIRTIO_VENDOR_ID &&
