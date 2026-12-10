@@ -117,3 +117,31 @@ uint32_t agent_workspace_total_size(void) { return total_size; }
 const struct agent_workspace_file *agent_workspace_get(uint32_t index) {
     return index < file_count ? &files[index] : 0;
 }
+
+int agent_workspace_replace(const char *path, const char *content, uint32_t size) {
+    if (path == 0 || content == 0 || size > AGENT_WORKSPACE_MAX_FILE_SIZE)
+        return 0;
+    uint32_t path_length = 0;
+    while (path[path_length] != 0 &&
+           path_length < AGENT_WORKSPACE_MAX_PATH) ++path_length;
+    if (!path_valid(path, path_length)) return 0;
+    for (uint32_t i = 0; i < size; ++i)
+        if (content[i] == 0) return 0;
+    for (uint32_t i = 0; i < file_count; ++i) {
+        struct agent_workspace_file *file = &files[i];
+        uint32_t j = 0;
+        while (j < AGENT_WORKSPACE_MAX_PATH &&
+               file->path[j] == path[j] && path[j] != 0) ++j;
+        if (file->path[j] == 0 && path[j] == 0) {
+            uint32_t next_total = total_size - file->size + size;
+            if (next_total > AGENT_WORKSPACE_MAX_TOTAL_SIZE) return 0;
+            for (uint32_t k = 0; k < size; ++k)
+                file->content[k] = content[k];
+            file->content[size] = 0;
+            file->size = size;
+            total_size = next_total;
+            return 1;
+        }
+    }
+    return 0;
+}
