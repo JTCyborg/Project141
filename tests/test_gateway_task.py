@@ -54,6 +54,25 @@ class TaskValidationTests(unittest.TestCase):
         with self.assertRaises(gateway.ApiError):
             gateway.validate_task(value, "step-1", "inspect")
 
+    def test_audit_design_task_has_deterministic_acceptance_criteria(self):
+        step = {
+            "id": "step-03",
+            "kind": "design",
+            "description": (
+                "Design a bounded, volatile, append-only audit trail data "
+                "structure residing in RAM. Ensure no physical disk writes occur."
+            ),
+        }
+        task = gateway.model_task(step, {"architecture": "x86_64"})
+        self.assertEqual(task["task_id"], "step-03")
+        self.assertEqual(task["kind"], "design")
+        self.assertEqual(task["execution_mode"], "proposal_only")
+        self.assertGreaterEqual(len(task["acceptance_criteria"]), 1)
+        self.assertLessEqual(len(task["acceptance_criteria"]), 8)
+        self.assertIn("volatile", task["context"])
+        self.assertIn("no disk I/O", task["context"])
+        self.assertIn("indexed-read", task["acceptance_criteria"][1])
+
     def test_audit_source_task_is_deterministic_and_self_contained(self):
         step = {
             "id": "step-3",
