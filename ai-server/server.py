@@ -635,7 +635,7 @@ static uint32_t audit_string_length(const char *value, uint32_t capacity)
         return capacity;
     }
     for (length = 0u; length < capacity; ++length) {
-        if (value[length] == '\\\\0') {
+        if (value[length] == '\\0') {
             return length;
         }
     }
@@ -667,7 +667,6 @@ static int audit_status_valid(enum audit_status status)
 
 void audit_reset(void)
 {
-    uint32_t index;
     uint32_t byte;
     uint8_t *raw = (uint8_t *)audit_records;
     for (byte = 0u; byte < (uint32_t)sizeof(audit_records); ++byte) {
@@ -675,7 +674,6 @@ void audit_reset(void)
     }
     audit_used = 0u;
     audit_next_sequence = 1u;
-    (void)index;
 }
 
 int audit_append(uint64_t timestamp,
@@ -716,10 +714,10 @@ int audit_append(uint64_t timestamp,
     record.content_length = content_length;
     record.content_hash = audit_content_hash(content, content_length);
     for (index = 0u; index < AUDIT_TASK_ID_CAPACITY; ++index) {
-        record.task_id[index] = '\\\\0';
+        record.task_id[index] = '\\0';
     }
     for (index = 0u; index < AUDIT_SUBJECT_CAPACITY; ++index) {
-        record.subject[index] = '\\\\0';
+        record.subject[index] = '\\0';
     }
     for (index = 0u; index < AUDIT_CONTENT_CAPACITY; ++index) {
         record.content[index] = 0u;
