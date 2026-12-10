@@ -8,12 +8,43 @@ from typing import Any
 
 HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
 PORT = int(os.environ.get("PROJECT141_PORT", "8787"))
-# Existing Ollama model server is the separate LAN host named "ai-server".
+
+def load_provider_config() -> dict[str, Any]:
+    """Load a user-editable provider profile; environment variables override it."""
+    config_path = os.environ.get(
+        "PROJECT141_PROVIDER_CONFIG",
+        os.path.join(os.path.dirname(__file__), "provider.json"))
+    try:
+        with open(config_path, "r", encoding="utf-8") as stream:
+            value = json.load(stream)
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"cannot load provider config {config_path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise RuntimeError("provider config must be a JSON object")
+    api_type = value.get("api_type", "openai-compatible")
+    if api_type != "openai-compatible":
+        raise RuntimeError("unsupported api_type; currently use openai-compatible")
+    return value
+
+
+_PROVIDER = load_provider_config()
+_PROVIDER_BASE_URL = str(_PROVIDER.get("base_url", "http://ai-server:11434/v1")).rstrip("/")
+_PROVIDER_ENDPOINT = _PROVIDER.get("endpoint")
+if _PROVIDER_ENDPOINT is not None and not isinstance(_PROVIDER_ENDPOINT, str):
+    raise RuntimeError("provider endpoint must be a string")
+# Existing environment-variable configuration remains supported. A custom
+# OpenAI-compatible endpoint can be selected in provider.json without code edits.
 MODEL_ENDPOINT = os.environ.get(
     "PROJECT141_MODEL_ENDPOINT",
-    "http://ai-server:11434/v1/chat/completions")
-MODEL_NAME = os.environ.get("PROJECT141_MODEL_NAME", "qwen3.5:4b")
-MODEL_API_KEY = os.environ.get("PROJECT141_MODEL_API_KEY", "")
+    _PROVIDER_ENDPOINT or (_PROVIDER_BASE_URL + "/chat/completions"))
+MODEL_NAME = os.environ.get(
+    "PROJECT141_MODEL_NAME", str(_PROVIDER.get("model", "qwen3.5:4b")))
+_api_key_env = str(_PROVIDER.get("api_key_env", "PROJECT141_MODEL_API_KEY"))
+MODEL_API_KEY = os.environ.get(
+    "PROJECT141_MODEL_API_KEY",
+    os.environ.get(_api_key_env, str(_PROVIDER.get("api_key", ""))))
 SESSION_TTL = int(os.environ.get("PROJECT141_SESSION_TTL", "3600"))
 MAX_BODY = 1024 * 1024
 SESSIONS: dict[str, dict[str, Any]] = {}
