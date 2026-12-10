@@ -10,6 +10,7 @@
 #include "ipv4.h"
 #include "udp.h"
 #include "dns.h"
+#include "tcp.h"
 
 #define SERIAL_PORT 0x3f8
 
@@ -549,6 +550,10 @@ static uint8_t dns_next_hop_mac_ready;
 static uint8_t dns_query_sent;
 static uint8_t dns_resolved_address[4];
 static uint8_t dns_name_resolved;
+static uint8_t ai_tcp_syn_sent;
+static uint8_t ai_tcp_connected;
+static uint32_t ai_tcp_local_sequence = 0x14100010u;
+static uint32_t ai_tcp_remote_sequence;
 
 static int network_ip_equal(const uint8_t *a, const uint8_t *b) {
     for (uint32_t i = 0; i < 4; ++i)
@@ -778,6 +783,19 @@ static void network_icmp_ping_gateway(void) {
 }
 
 
+static void network_ai_tcp_connect(void) {
+    if (ai_tcp_syn_sent || !gateway_mac_ready || !network_config.configured)
+        return;
+    int result = network_tcp_send(gateway_mac, network_config.address,
+                                  network_config.gateway, 49152, 8787,
+                                  ai_tcp_local_sequence, 0,
+                                  NETWORK_TCP_SYN, 4096, 0, 0, 0x0144);
+    serial_write("AI_GATEWAY_TCP_SYN_TX result=");
+    serial_hex((uint64_t)(uint32_t)result);
+    serial_write("\n");
+    if (result > 0) ai_tcp_syn_sent = 1;
+}
+
 static void network_dns_query(void) {
     static const uint8_t query[] = {
         0x01,0x41, 0x01,0x00, 0x00,0x01, 0x00,0x00,
@@ -823,6 +841,7 @@ static void network_poll(void) {
             for (uint32_t i = 0; i < 6; ++i) gateway_mac[i] = arp_sender_mac[i];
             gateway_mac_ready = 1;
             network_icmp_ping_gateway();
+            network_ai_tcp_connect();
         }
         if (!dns_next_hop_mac_ready &&
             network_ip_equal(arp_sender_ip, dns_next_hop)) {
@@ -867,6 +886,38 @@ static void network_poll(void) {
                 } else if (dns_result == 0) {
                     serial_write("DNS_RESPONSE_NO_A_RECORD\n");
                 }
+            }
+        }
+    }
+    if (protocol == 6) {
+        uint16_t source_port, destination_port, tcp_payload_length;
+        uint32_t sequence, acknowledgement;
+        uint8_t flags;
+        const uint8_t *tcp_payload;
+        if (network_tcp_process(source_ip, destination_ip, ip_payload,
+                                ip_payload_length, &source_port,
+                                &destination_port, &sequence,
+                                &acknowledgement, &flags, &tcp_payload,
+                                &tcp_payload_length) &&
+            source_port == 8787 && destination_port == 49152 &&
+            network_ip_equal(source_ip, network_config.gateway)) {
+            if (!ai_tcp_connected && ai_tcp_syn_sent &&
+                (flags & (NETWORK_TCP_SYN | NETWORK_TCP_ACK)) ==
+                    (NETWORK_TCP_SYN | NETWORK_TCP_ACK) &&
+                acknowledgement == ai_tcp_local_sequence + 1u) {
+                ai_tcp_remote_sequence = sequence + 1u;
+                int ack_result = network_tcp_send(
+                    gateway_mac, network_config.address, network_config.gateway,
+                    49152, 8787, ai_tcp_local_sequence + 1u,
+                    ai_tcp_remote_sequence, NETWORK_TCP_ACK, 4096,
+                    0, 0, 0x0145);
+                if (ack_result > 0) {
+                    ai_tcp_connected = 1;
+                    serial_write("AI_GATEWAY_TCP_CONNECTED port=8787\n");
+                }
+            } else if ((flags & NETWORK_TCP_RST) != 0) {
+                serial_write("AI_GATEWAY_TCP_RESET_RX\n");
+                ai_tcp_syn_sent = 0;
             }
         }
     }
