@@ -126,12 +126,41 @@ class AgentApiTests(unittest.TestCase):
                 "Inspect network APIs", {"architecture": "x86_64"}, manifest,
                 {"Content-Type": "application/json"})
 
-        self.assertIn("2 claims passed exact quotation matching", result["summary"])
-        self.assertIn("os/net/tcp.h:L1 [VERIFIED]", result["summary"])
+        self.assertIn("2 model claims had quotations that exactly match 2 task-scoped files", result["summary"])
+        self.assertIn("os/net/tcp.h:L1 [MODEL_CLAIM; QUOTE_MATCH]", result["summary"])
+        self.assertNotIn("[VERIFIED]", result["summary"])
         self.assertIn("public macros, constants, structs, and function", 
                       payloads[0]["messages"][0]["content"])
         self.assertIn("defined functions and quote their signatures",
                       payloads[1]["messages"][0]["content"])
+
+    def test_source_inspection_limits_files_to_paths_named_in_goal(self):
+        import json
+        from unittest.mock import MagicMock
+
+        requested = []
+        def fake_urlopen(request, timeout=0):
+            payload = json.loads(request.data.decode("utf-8"))
+            requested.append(payload["messages"][1]["content"])
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps({
+                "choices": [{"message": {"content": json.dumps({"findings": []})}}]
+            }).encode("utf-8")
+            return response
+
+        manifest = [
+            {"path": "os/net/tcp.h", "content": "#define TCP_TEST 1\n"},
+            {"path": "os/net/tcp.c", "content": "int tcp_test(void) { return 1; }\n"},
+            {"path": "os/platform/pci.h", "content": "struct pci_test;\n"},
+        ]
+        with patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            result = server.model_inspect_manifest(
+                "Inspect os/net/tcp.h and os/net/tcp.c only",
+                {"architecture": "x86_64"}, manifest, {"Content-Type": "application/json"})
+        self.assertEqual(len(requested), 2)
+        self.assertIn("os/net/tcp.h", requested[0])
+        self.assertIn("os/net/tcp.c", requested[1])
+        self.assertNotIn("os/platform/pci.h", result["summary"])
 
     def test_decode_model_object_handles_qwen_wrappers(self):
         value = server.decode_model_object(
