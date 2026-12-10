@@ -1294,6 +1294,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json()
             provider_id = body.get("provider_id", _DEFAULT_PROVIDER_ID)
+            if provider_id == "DEFAULT":
+                provider_id = _DEFAULT_PROVIDER_ID
             if not isinstance(provider_id, str) or provider_id not in _PROVIDER_PROFILES:
                 raise ApiError(400, "unknown_provider_profile")
             ACTIVE_PROVIDER_ID.set(provider_id)
