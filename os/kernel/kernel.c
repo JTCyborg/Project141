@@ -580,7 +580,12 @@ static struct framebuffer_console fb;
 static int framebuffer_active = 0;
 static char command_line[64];
 static uint32_t command_length;
-static char ai_provider_id[16] = "DEFAULT";
+static char ai_provider_id[16] = "OLLAMA";
+static const uint8_t ollama_server_ip[4] = {192, 168, 1, 133};
+static const uint16_t ollama_server_port = 11434;
+static char ollama_models[8][96];
+static uint32_t ollama_model_count;
+static uint8_t ollama_models_loaded;
 
 static uint32_t rgb(uint8_t red, uint8_t green, uint8_t blue);
 static void fb_fill(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
@@ -812,7 +817,7 @@ static void console_audit_dump(void) {
 static void console_execute(void) {
     command_line[command_length] = 0;
     if (command_equals(command_line, "HELP")) {
-        console_message("HELP INFO AUDIT CLEAR AI PROVIDER [ID]");
+        console_message("HELP INFO AUDIT CLEAR AI PROVIDER [ID] MODEL [NUMBER]");
     } else if (command_equals(command_line, "AUDIT")) {
         console_audit_dump();
         console_message("AUDIT DUMP SENT TO COM1");
@@ -850,6 +855,21 @@ static void console_execute(void) {
         for (uint32_t i = 0; i < sizeof(selected); ++i) ai_provider_id[i] = selected[i];
         console_message("AI PROVIDER SET: GEMINI");
         serial_write("AI_PROVIDER_SELECTED id=GEMINI\n");
+    } else if (command_equals(command_line, "MODEL")) {
+        uint32_t index = 0, p = 5;
+        while (command_line[p] == ' ') ++p;
+        while (command_line[p] >= '0' && command_line[p] <= '9')
+            index = index * 10u + (uint32_t)(command_line[p++] - '0');
+        while (command_line[p] == ' ') ++p;
+        if (!ollama_models_loaded) console_message("OLLAMA MODEL LIST NOT LOADED");
+        else if (command_line[p] != 0 || index == 0 || index > ollama_model_count)
+            console_message("USE MODEL 1..8");
+        else {
+            console_message(ollama_models[index - 1u]);
+            serial_write("OLLAMA_MODEL_SELECTED name=");
+            serial_write(ollama_models[index - 1u]);
+            serial_write("\n");
+        }
     } else if (command_equals(command_line, "CLEAR")) {
         fb_fill(0, fb.height - 112 * fb.scale, fb.width,
                 84 * fb.scale, fb.background);
@@ -1641,14 +1661,70 @@ static uint16_t network_ai_build_task_request(uint8_t *out,
     return pos;
 }
 
+static int ollama_parse_model_list(void) {
+    uint32_t body = 0;
+    for (uint32_t i = 0; i + 3u < ai_http_response_length; ++i)
+        if (ai_http_response[i] == '\r' && ai_http_response[i+1u] == '\n' &&
+            ai_http_response[i+2u] == '\r' && ai_http_response[i+3u] == '\n') {
+            body = i + 4u; break;
+        }
+    if (!body) return 0;
+    uint32_t start = 0, finish = 0;
+    if (!network_json_find_array(ai_http_response + body,
+        ai_http_response_length - body, "models", &start, &finish)) return 0;
+    ollama_model_count = 0;
+    uint32_t p = start + 1u;
+    while (p + 1u < finish && ollama_model_count < 8u) {
+        network_json_skip_space(ai_http_response + body,
+            ai_http_response_length - body, &p);
+        if (p >= finish - 1u) break;
+        if (ai_http_response[body + p] == ',') { ++p; continue; }
+        if (ai_http_response[body + p] != '{') return 0;
+        uint32_t end = network_json_compound_end(ai_http_response + body,
+            ai_http_response_length - body, p);
+        if (!end || end > finish) return 0;
+        char name[96];
+        if (network_json_get_string(ai_http_response + body + p, end - p,
+                                    "name", name, sizeof(name))) {
+            uint32_t n = 0;
+            while (name[n] && n + 1u < sizeof(ollama_models[0])) {
+                ollama_models[ollama_model_count][n] = name[n]; ++n;
+            }
+            ollama_models[ollama_model_count][n] = 0;
+            ++ollama_model_count;
+        }
+        p = end;
+    }
+    return ollama_model_count != 0;
+}
+
+static void ollama_render_model_list(void) {
+    fb_progress(1, "OLLAMA API CONNECTED - MODEL CATALOG", rgb(95, 210, 160));
+    fb_progress(2, "SELECT WITH COMMAND: MODEL 1..8", rgb(170, 205, 238));
+    for (uint32_t i = 0; i < ollama_model_count; ++i) {
+        char line[128]; uint32_t n = 0;
+        line[n++] = (char)('1' + i); line[n++] = '.'; line[n++] = ' ';
+        for (uint32_t j = 0; ollama_models[i][j] && n + 1u < sizeof(line); ++j)
+            line[n++] = ollama_models[i][j];
+        line[n] = 0;
+        fb_progress(3u + i, line, rgb(95, 210, 160));
+        serial_write("OLLAMA_MODEL index="); serial_u32(i + 1u);
+        serial_write(" name="); serial_write(ollama_models[i]); serial_write("\n");
+    }
+    ollama_models_loaded = 1;
+    ai_tcp_stage = 5;
+    serial_write("OLLAMA_MODEL_CATALOG_READY count=");
+    serial_u32(ollama_model_count); serial_write("\n");
+}
+
 static void network_ai_tcp_connect(void) {
     if (ai_tcp_syn_sent || !gateway_mac_ready || !network_config.configured)
         return;
     int result = network_tcp_send(gateway_mac, network_config.address,
-                                  network_config.gateway, ai_tcp_local_port, 8787,
+                                  ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                                   ai_tcp_local_sequence, 0,
                                   NETWORK_TCP_SYN, 32768, 0, 0, 0x0144);
-    serial_write("AI_GATEWAY_TCP_SYN_TX stage=");
+    serial_write("OLLAMA_TCP_SYN_TX stage=");
     serial_hex(ai_tcp_stage);
     serial_write(" local_port=");
     serial_hex(ai_tcp_local_port);
@@ -1862,16 +1938,17 @@ static void network_poll(void) {
                     serial_hex(tcp_payload_length);
                     serial_write("\n");
                 }
-                if (source_port == 8787 && destination_port == ai_tcp_local_port &&
-                    network_ip_equal(source_ip, network_config.gateway)) {
+                if (source_port == ollama_server_port && destination_port == ai_tcp_local_port &&
+                    network_ip_equal(source_ip, ollama_server_ip)) {
                 if (!ai_tcp_connected && ai_tcp_syn_sent &&
                     (flags & (NETWORK_TCP_SYN | NETWORK_TCP_ACK)) ==
                         (NETWORK_TCP_SYN | NETWORK_TCP_ACK) &&
                     acknowledgement == ai_tcp_local_sequence + 1u) {
                     ai_tcp_remote_sequence = sequence + 1u;
                     static const uint8_t health_request[] =
-                        "GET /v1/health HTTP/1.1\r\n"
-                        "Host: 10.0.2.2:8787\r\n"
+                        "GET /api/tags HTTP/1.1\r\n"
+                        "Host: 192.168.1.133:11434\r\n"
+                        "Accept: application/json\r\n"
                         "Connection: close\r\n\r\n";
                     static const uint8_t session_request[] =
                         "POST /v1/sessions HTTP/1.1\r\n"
@@ -1908,7 +1985,7 @@ static void network_poll(void) {
                     }
                     int request_result = network_tcp_send_stream(
                         gateway_mac, network_config.address,
-                        network_config.gateway, ai_tcp_local_port, 8787,
+                        ollama_server_ip, ai_tcp_local_port, ollama_server_port,
                         ai_tcp_local_sequence + 1u, ai_tcp_remote_sequence,
                         NETWORK_TCP_ACK | NETWORK_TCP_PSH, 32768,
                         request, request_length, (uint16_t)(0x0145u + ai_tcp_stage));
@@ -1993,13 +2070,12 @@ static void network_poll(void) {
                                 serial_write("\n");
                             }
                         }
-                        if (ai_tcp_stage == 0 && !ai_http_health_reported &&
+                        if (ai_tcp_stage == 0 &&
                             network_text_contains(ai_http_response,
-                                                  ai_http_response_length,
-                                                  "project141-ai-gateway")) {
+                                ai_http_response_length, "HTTP/1.1 200")) {
                             ai_http_health_reported = 1;
-                            fb_progress(1, "AI GATEWAY: HTTP HEALTH OK", rgb(95, 210, 160));
-                            serial_write("AI_GATEWAY_HTTP_HEALTH_OK\n");
+                            fb_progress(1, "OLLAMA HTTP API REACHABLE", rgb(95, 210, 160));
+                            serial_write("OLLAMA_HTTP_API_REACHABLE\n");
                         }
                         if (ai_tcp_stage == 1 && !ai_session_created &&
                             network_json_get_string(ai_http_response,
@@ -2096,6 +2172,13 @@ static void network_poll(void) {
                         serial_hex(ai_http_response_length);
                         serial_write("\n");
                         ++ai_tcp_remote_sequence;
+                        if (ai_tcp_stage == 0 && !ollama_models_loaded) {
+                            if (ollama_parse_model_list()) ollama_render_model_list();
+                            else {
+                                fb_progress(1, "OLLAMA MODEL CATALOG PARSE FAILED", rgb(240, 110, 110));
+                                serial_write("OLLAMA_MODEL_CATALOG_PARSE_FAILED\n");
+                            }
+                        }
                         if (ai_tcp_stage == 2 && !ai_plan_received) {
                             serial_write("AI_GATEWAY_HTTP_RESPONSE_FIN bytes=");
                             serial_hex(ai_http_response_length);
