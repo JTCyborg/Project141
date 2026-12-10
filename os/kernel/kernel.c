@@ -545,6 +545,8 @@ static void console_audit_dump(void) {
         serial_hex((uint32_t)record.event_type);
         serial_write(" status=");
         serial_hex((uint32_t)record.status);
+        serial_write(" timestamp=");
+        serial_hex(record.timestamp);
         serial_write(" exit=");
         serial_hex((uint32_t)record.exit_code);
         serial_write(" task=");
