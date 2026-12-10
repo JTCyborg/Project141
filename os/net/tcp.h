@@ -18,6 +18,15 @@ int network_tcp_send(const uint8_t destination_mac[6],
                      const uint8_t *payload, uint16_t payload_length,
                      uint16_t identification);
 
+int network_tcp_send_stream(const uint8_t destination_mac[6],
+                            const uint8_t source_ip[4],
+                            const uint8_t destination_ip[4],
+                            uint16_t source_port, uint16_t destination_port,
+                            uint32_t sequence, uint32_t acknowledgement,
+                            uint8_t flags, uint16_t window,
+                            const uint8_t *payload, uint16_t payload_length,
+                            uint16_t identification);
+
 int network_tcp_process(const uint8_t source_ip[4],
                         const uint8_t destination_ip[4],
                         const uint8_t *segment, uint16_t segment_length,
