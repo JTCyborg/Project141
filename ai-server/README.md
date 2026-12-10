@@ -4,35 +4,60 @@ The model server already runs on the separate Linux computer. The Project141
 gateway runs on the Windows development PC and forwards requests to its
 OpenAI-compatible Ollama API.
 
-## Configure any OpenAI-compatible AI provider
+## Configure an AI provider
 
-Copy `ai-server/provider.example.json` to `ai-server/provider.json` and edit
-the provider name, API base URL and model ID. The local `provider.json` is
-ignored by Git so private endpoints are not committed.
+Choose the provider in `ai-server/provider.json`. The profile is read at
+gateway startup; API keys should be supplied through the named environment
+variable and are not committed to Git.
 
-Example:
+All profiles use the same Project141 planner/task/iteration interface. The
+adapter translates requests and normalizes responses for these provider APIs:
+
+- `openai-compatible`: OpenAI-compatible services such as Ollama, LM Studio,
+  vLLM and OpenRouter.
+- `anthropic`: Anthropic Messages API.
+- `gemini`: Google Gemini generateContent API.
+
+Example OpenAI-compatible profile:
 
     {
-      "provider_name": "OpenRouter",
+      "provider_name": "Ollama on LAN",
       "api_type": "openai-compatible",
-      "base_url": "https://openrouter.ai/api/v1",
-      "model": "provider/model-id",
-      "api_key_env": "OPENROUTER_API_KEY"
+      "base_url": "http://192.168.1.133:11434/v1",
+      "model": "qwen3.5:4b",
+      "api_key_env": "PROJECT141_MODEL_API_KEY"
     }
 
-Set the key in the environment before starting the gateway:
+Example Anthropic profile:
 
-    $env:OPENROUTER_API_KEY = "your-key"
-    py -3 .\ai-server\server.py
+    {
+      "provider_name": "Anthropic",
+      "api_type": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "model": "claude-sonnet-4-5",
+      "api_key_env": "ANTHROPIC_API_KEY"
+    }
 
-This adapter uses the OpenAI Chat Completions-compatible request/response
-format. It works with compatible services such as Ollama, LM Studio, vLLM,
-OpenRouter and compatible vendor endpoints. It does not claim support for
-every proprietary API format; providers that do not expose this protocol need
-a dedicated adapter. Existing PROJECT141_MODEL_ENDPOINT, MODEL_NAME and
-MODEL_API_KEY environment settings override the profile for backward
-compatibility. You can also select another profile with
-PROJECT141_PROVIDER_CONFIG.
+Example Gemini profile:
+
+    {
+      "provider_name": "Google Gemini",
+      "api_type": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com",
+      "model": "gemini-2.5-pro",
+      "api_key_env": "GEMINI_API_KEY"
+    }
+
+For a compatible custom endpoint, set `endpoint` explicitly. Anthropic profiles
+may set `anthropic_version` (default `2023-06-01`). The legacy
+`PROJECT141_MODEL_ENDPOINT`, `PROJECT141_MODEL_NAME` and
+`PROJECT141_MODEL_API_KEY` environment overrides remain supported.
+
+This is the gateway-side provider adapter. It does not yet provide a native
+boot-screen settings editor or direct provider transport from the freestanding
+kernel; those require persistent configuration storage and production TLS in
+the bootstrap environment. Proprietary APIs not listed above need a dedicated
+adapter rather than being assumed compatible.
 
 ## Start the gateway
 
