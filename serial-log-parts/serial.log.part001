@@ -69,48 +69,64 @@ VIRTIO_NET_RX_FRAME count=0x0000000000000005 length=0x000000000000003C ethertype
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_HEALTH_REQUEST_TX
 VIRTIO_NET_RX_FRAME count=0x0000000000000006 length=0x000000000000003C ethertype=0x0000000000000800
-DNS_A_RECORD example.com=0x00000000000000AC.0x0000000000000042.0x0000000000000093.0x00000000000000F3
+DNS_A_RECORD example.com=0x0000000000000068.0x0000000000000014.0x0000000000000017.0x000000000000009A
 VIRTIO_NET_RX_FRAME count=0x0000000000000007 length=0x0000000000000067 ethertype=0x0000000000000800
 VIRTIO_NET_RX_FRAME count=0x0000000000000008 length=0x000000000000003C ethertype=0x0000000000000800
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000000 seq=0x000000000000FA02 bytes=0x000000000000015E copied=0x000000000000015E total=0x000000000000015E
 AI_GATEWAY_HTTP_HEALTH_OK
 VIRTIO_NET_RX_FRAME count=0x0000000000000009 length=0x0000000000000194 ethertype=0x0000000000000800
+AI_GATEWAY_TCP_FIN_RX stage=0x0000000000000000 response_bytes=0x000000000000015E
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
 VIRTIO_NET_RX_FRAME count=0x000000000000000A length=0x000000000000003C ethertype=0x0000000000000800
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_SESSION_REQUEST_TX
 VIRTIO_NET_RX_FRAME count=0x000000000000000B length=0x000000000000003C ethertype=0x0000000000000800
-VIRTIO_NET_RX_FRAME count=0x000000000000000C length=0x000000000000003C ethertype=0x0000000000000800
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000001 seq=0x000000000001F402 bytes=0x0000000000000168 copied=0x0000000000000168 total=0x0000000000000168
 AI_GATEWAY_SESSION_CREATED
-VIRTIO_NET_RX_FRAME count=0x000000000000000D length=0x000000000000019E ethertype=0x0000000000000800
+VIRTIO_NET_RX_FRAME count=0x000000000000000C length=0x000000000000019E ethertype=0x0000000000000800
+AI_GATEWAY_TCP_FIN_RX stage=0x0000000000000001 response_bytes=0x0000000000000168
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
-VIRTIO_NET_RX_FRAME count=0x000000000000000E length=0x000000000000003C ethertype=0x0000000000000800
+VIRTIO_NET_RX_FRAME count=0x000000000000000D length=0x000000000000003C ethertype=0x0000000000000800
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_PLAN_REQUEST_TX
+VIRTIO_NET_RX_FRAME count=0x000000000000000E length=0x000000000000003C ethertype=0x0000000000000800
 VIRTIO_NET_RX_FRAME count=0x000000000000000F length=0x000000000000003C ethertype=0x0000000000000800
-VIRTIO_NET_RX_FRAME count=0x0000000000000010 length=0x000000000000003C ethertype=0x0000000000000800
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000002 seq=0x000000000002EE02 bytes=0x00000000000005A0 copied=0x00000000000005A0 total=0x00000000000005A0
+VIRTIO_NET_RX_FRAME count=0x0000000000000010 length=0x00000000000005D6 ethertype=0x0000000000000800
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000002 seq=0x000000000002F3A2 bytes=0x00000000000005A0 copied=0x00000000000005A0 total=0x0000000000000B40
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000002 seq=0x000000000002F942 bytes=0x00000000000005A0 copied=0x00000000000005A0 total=0x00000000000010E0
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000002 seq=0x000000000002FEE2 bytes=0x000000000000013F copied=0x000000000000013F total=0x000000000000121F
 AI_GATEWAY_PLAN_RECEIVED
 AI_PLAN_SUMMARY Execute a targeted inspection of the native TCP and VirtIO networking boundaries to establish known packet limits, validation rules, and DMA assumptions before designing the resumable audit trail.
-AI_PLAN_STEP_COUNT 0x0000000000000008
+AI_PLAN_STEP_COUNT 0x000000000000000C
 AI_PLAN_STEP index=0x0000000000000001 id=step_1 kind=inspect description=Inspect os/net/tcp.h and os/net/tcp.c to identify public TCP API functions, buffer size limits, validation logic for packet headers, and known limitations of the minimal TCP stack.
-AI_PLAN_STEP index=0x0000000000000002 id=step_2 kind=inspect description=Inspect os/platform/virtio_net.h and os/platform/pci.h to identify VirtIO queue configurations, DMA address validation routines, and PCI resource constraints.
-AI_PLAN_STEP index=0x0000000000000003 id=step_3 kind=design description=Design a RAM-resident, append-only audit trail structure that captures task identity, verified source findings from step 1 and 2, accepted proposals, and job outcomes without physical disk writes.
-AI_PLAN_STEP index=0x0000000000000004 id=step_4 kind=write_source_proposal description=Write a C header file defining the RAM-based audit trail data structures and initialization functions.
-AI_PLAN_STEP index=0x0000000000000005 id=step_5 kind=write_source_proposal description=Write a C source file implementing the audit trail initialization and append logic.
-AI_PLAN_STEP index=0x0000000000000006 id=step_6 kind=build description=Build the audit trail module as a static object file to verify it compiles against the current kernel headers.
-AI_PLAN_STEP index=0x0000000000000007 id=step_7 kind=test description=Run a unit test within the kernel environment to verify the audit trail module initializes correctly and appends entries without corrupting memory.
-AI_PLAN_STEP index=0x0000000000000008 id=step_8 kind=review description=Review the compiled audit_trail.o and test results to ensure the implementation strictly adheres to the TCP/VirtIO constraints found in steps 1 and 2.
+AI_PLAN_STEP index=0x0000000000000002 id=step_2 kind=inspect description=Inspect os/platform/virtio_net.h and os/platform/pci.h to identify VirtIO queue configurations, DMA address validation assumptions, packet descriptor limits, and PCI resource constraints.
+AI_PLAN_STEP index=0x0000000000000003 id=step_3 kind=design description=Design a resumable, append-only native agent audit trail structure stored in RAM. Define the data schema for task identity, verified source findings, accepted RAM-only proposals, and bounded job outcomes, including recovery mechanisms for power loss.
+AI_PLAN_STEP index=0x0000000000000004 id=step_4 kind=write_source_proposal description=Propose the source code implementation for the RAM-based audit trail, including data structures for task logging and recovery logic.
+AI_PLAN_STEP index=0x0000000000000005 id=step_5 kind=build description=Build the proposed audit trail source code to verify compilation against the current kernel and identify any missing dependencies or API mismatches.
+AI_PLAN_STEP index=0x0000000000000006 id=step_6 kind=test description=Run the compiled audit trail module in a QEMU environment to verify it correctly logs tasks, persists data to RAM, and recovers state after simulated power loss.
+AI_PLAN_STEP index=0x0000000000000007 id=step_7 kind=review description=Review the audit trail implementation against the TCP and VirtIO inspection findings to ensure proposed agent tasks respect identified packet limits and DMA constraints.
+AI_PLAN_STEP index=0x0000000000000008 id=step_8 kind=design description=Design the integration point for the audit trail with the native agent's plan/task queue, defining how task identity is extracted and logged upon submission.
+AI_PLAN_STEP index=0x0000000000000009 id=step_9 kind=write_source_proposal description=Propose the source code for integrating the audit trail with the plan/task queue to automatically log task submissions and validation outcomes.
+AI_PLAN_STEP index=0x000000000000000A id=step_10 kind=build description=Build the integrated agent module to ensure the audit trail hooks compile correctly with the existing plan/task queue logic.
+AI_PLAN_STEP index=0x000000000000000B id=step_11 kind=test description=Test the integrated agent module by submitting a sample task via the gateway, verifying it is logged in the audit trail, and confirming the task executes within RAM bounds.
+AI_PLAN_STEP index=0x000000000000000C id=step_12 kind=review description=Final review of the audit trail and integration to ensure all TCP/VirtIO constraints are respected and the system is ready for autonomous task execution.
 AI_AGENT_TASK_SELECTED index=0x0000000000000001 id=step_1 kind=inspect
+AI_GATEWAY_TCP_FIN_RX stage=0x0000000000000002 response_bytes=0x000000000000121F
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_TASK_REQUEST_TX
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000003 seq=0x00000000003A9802 bytes=0x000000000000055B copied=0x000000000000055B total=0x000000000000055B
 AI_GATEWAY_TASK_RECEIVED id=step_1 verified_kind=inspect step_1 kind=inspect
 AI_TASK_OBJECTIVE Identify public TCP API functions, buffer limits, header validation logic, and stack limitations in os/net/tcp.h and os/net/tcp.c.
 AI_TASK_RISK low
 AI_TASK_EXECUTION_MODE proposal_only
 AI_TASK_CONTEXT The agent must inspect the provided repository text for files 'os/net/tcp.h' and 'os/net/tcp.c'. The hardware architecture is x86_64, but no physical probes have been performed. The task is strictly limited to reading supplied source code; it must not execute builds, run tests, or modify files.
+AI_GATEWAY_TCP_FIN_RX stage=0x0000000000000003 response_bytes=0x000000000000055B
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_ITERATION_REQUEST_TX bytes=0x0000000000006AA6
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000004 seq=0x0000000000465002 bytes=0x00000000000003CB copied=0x00000000000003CB total=0x00000000000003CB
 AI_GATEWAY_ITERATION_RECEIVED files=0x0000000000000000
 AI_ITERATION_SUMMARY Source inspection: 5 source excerpts exactly matched 2 task-scoped files (7496 source bytes). Each excerpt is copied from the supplied source; no semantic claim is made.
 os/net/tcp.h:L6 [SOURCE_EXCERPT; EXACT_MATCH] #define NETWORK_TCP_FIN 0x01u
@@ -120,14 +136,17 @@ os/net/tcp.h:L9 [SOURCE_EXCERPT; EXACT_MATCH] #define NETWORK_TCP_PSH 0x08u
 os/net/tcp.h:L10 [SOURCE_EXCERPT; EXACT_MATCH] #define NETWORK_TCP_ACK 0x10u
 os/net/tcp.c: no source excerpts passed exact-match validation
 AI_ITERATION_NO_SOURCE_CHANGES
+AI_GATEWAY_TCP_FIN_RX stage=0x0000000000000004 response_bytes=0x00000000000003CB
 AI_AGENT_STEP_COMPLETED index=0x0000000000000001 id=step_1
 AI_AGENT_TASK_SELECTED index=0x0000000000000002 id=step_2 kind=inspect
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
 AI_GATEWAY_TCP_CONNECTED port=8787
 AI_GATEWAY_HTTP_TASK_REQUEST_TX
+AI_GATEWAY_TCP_DATA_RX stage=0x0000000000000003 seq=0x00000000005FB402 bytes=0x000000000000054E copied=0x000000000000054E total=0x000000000000054E
 AI_GATEWAY_TASK_RECEIVED id=step_2 verified_kind=inspect step_2 kind=inspect
-AI_TASK_OBJECTIVE Analyze provided header files for VirtIO queue settings, DMA validation logic, and PCI resource limits.
+AI_TASK_OBJECTIVE Analyze header files for VirtIO queue, DMA, descriptor, and PCI constraints.
 AI_TASK_RISK low
 AI_TASK_EXECUTION_MODE proposal_only
-AI_TASK_CONTEXT The agent must inspect the text content of os/platform/virtio_net.h and os/platform/pci.h. The target hardware is x86_64 but has not been probed; therefore, no live system inspection or hardware probing commands are permitted. The agent should extract configuration constants, function signatures related to DMA address validation, and PCI resource constraints from the supplied repository text.
+AI_TASK_CONTEXT Inspect os/platform/virtio_net.h and os/platform/pci.h on x86_64. Identify VirtIO queue configurations, DMA address validation assumptions, packet descriptor limits, and PCI resource constraints. Hardware status is not_probed; do not probe hardware. Focus strictly on code analysis of supplied repository text.
+AI_GATEWAY_TCP_FIN_RX stage=0x0000000000000003 response_bytes=0x000000000000054E
 AI_GATEWAY_TCP_SYN_TX result=0x0000000000000036
