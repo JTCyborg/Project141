@@ -1169,6 +1169,9 @@ static uint16_t network_ai_build_iteration_request(uint8_t *out,
     goal[g] = 0;
     n = network_append_json_string((char *)out, n, capacity, goal);
     if (!n) return 0;
+    n = network_append_text((char *)out, n, ",\"task_kind\":");
+    n = network_append_json_string((char *)out, n, capacity, ai_task_kind);
+    if (!n) return 0;
     n = network_append_text((char *)out, n, ",\"workspace_manifest\":[");
     if (!n) return 0;
     for (uint32_t i = 0; i < agent_workspace_count(); ++i) {
