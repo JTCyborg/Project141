@@ -699,7 +699,8 @@ static void console_message(const char *message) {
 
 /* Persistent boot/network progress visible in the QEMU framebuffer. */
 static void fb_progress(uint32_t row, const char *message, uint32_t color) {
-    if (!framebuffer_active) return;
+    if (!framebuffer_active || ai_provider_selection_active ||
+        ai_connection_value_mode || ollama_model_selection_active) return;
     /* Compact rows keep all plan steps visible on high-resolution displays. */
     uint64_t y = (300u + (uint64_t)row * 14u) * fb.scale;
     if (y + 10u * fb.scale >= fb.height - 100u * fb.scale) return;
@@ -2362,13 +2363,15 @@ static void ai_provider_menu_redraw(void) {
             ? rgb(95,210,160) : rgb(170,205,238);
         if (i==ai_provider_selected_index)
             fb_fill(left_x+10u*s,y-9u*s,left_w-20u*s,38u*s,rgb(29,55,78));
-        fb_text(left_x+20u*s,y,
-                i==ai_provider_selected_index ? ">" : " ",color);
-        fb_text(left_x+42u*s,y,i==ai_provider_default_index ? "[*]" : "[ ]",
-                i==ai_provider_default_index ? rgb(235,190,90) : color);
-        fb_text(left_x+76u*s,y,d?d->name:"UNKNOWN",color);
-        fb_text(left_x+42u*s,y+16u*s,i==P141_AI_OLLAMA?"LOCAL":"CLOUD",
-                rgb(135,165,198));
+        char provider_number[16]; uint32_t number_used=0u;
+        fb_append_u32(provider_number,sizeof(provider_number),&number_used,i+1u);
+        fb_text(left_x+16u*s,y,provider_number,color);
+        fb_text(left_x+42u*s,y,i==ai_provider_selected_index?">":" ",color);
+        fb_text(left_x+62u*s,y,d?d->name:"UNKNOWN",color);
+        fb_text(left_x+62u*s,y+16u*s,
+                i==ai_provider_default_index?"DEFAULT":
+                (i==P141_AI_OLLAMA?"LOCAL":"CLOUD"),
+                i==ai_provider_default_index?rgb(235,190,90):rgb(135,165,198));
     }
 
     const struct p141_ai_provider_definition *d =
@@ -2407,10 +2410,10 @@ static void ai_provider_menu_redraw(void) {
     fb_text(42u*s,fy+122u*s,"E          - EDIT HOST, PORT, MODEL OR API KEY",rgb(220,230,242));
     fb_text(42u*s,fy+142u*s,"S          - SET DEFAULT PROVIDER",rgb(220,230,242));
     fb_text(42u*s,fy+162u*s,"ESC        - CLOSE SETTINGS",rgb(220,230,242));
-    fb_text(fb.width-390u*s,fy+162u*s,
+    fb_text(42u*s,fy+184u*s,
             "RAM ONLY  |  API KEY NEVER DISPLAYED",rgb(135,165,198));
     if (ai_provider_feedback[0])
-        fb_text(42u*s,fy+184u*s,ai_provider_feedback,ai_provider_feedback_color?
+        fb_text(42u*s,fy+204u*s,ai_provider_feedback,ai_provider_feedback_color?
                 ai_provider_feedback_color:rgb(235,190,90));
 }
 
