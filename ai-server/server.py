@@ -386,7 +386,7 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
                         or len(evidence) > 500 or evidence not in content):
                     rejected += 1
                     continue
-                line_number = content.count("\\n", 0, content.find(evidence)) + 1
+                line_number = content.count("\n", 0, content.find(evidence)) + 1
                 verified.append(path + ":L" + str(line_number) +
                                 " [VERIFIED] " + claim.strip())
             if verified:
@@ -412,8 +412,8 @@ def model_inspect_manifest(goal: str, inventory: dict[str, Any],
         "Evidence-checked source inspection: " + str(verified_count) +
         " claims passed exact quotation matching across " + str(len(manifest)) +
         " files (" + str(total_bytes) + " source bytes). Exact quotations prove "
-        "that cited text exists, not that the model's interpretation is correct.\\n" +
-        "\\n".join(findings)
+        "that cited text exists, not that the model's interpretation is correct.\n" +
+        "\n".join(findings)
     )
     return {"summary": summary[:4000], "files": [], "jobs": []}
 
