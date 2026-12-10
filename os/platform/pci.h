@@ -18,9 +18,16 @@ struct pci_device_info {
 struct pci_scan_info {
     uint32_t device_count;
     uint32_t network_controller_count;
+    uint32_t storage_controller_count;
     uint32_t virtio_network_count;
+    uint32_t virtio_block_count;
+    uint32_t ahci_controller_count;
     uint8_t has_virtio_network;
+    uint8_t has_virtio_block;
+    uint8_t has_ahci_controller;
     struct pci_device_info first_virtio_network;
+    struct pci_device_info first_virtio_block;
+    struct pci_device_info first_ahci_controller;
 };
 
 int pci_init(void);
