@@ -23,6 +23,16 @@ if errorlevel 1 (
   echo ERROR: Python launcher "py" was not found.
   goto :fail
 )
+py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)"
+if errorlevel 1 (
+  echo ERROR: Python 3.10 or newer is required.
+  goto :fail
+)
+where wsl.exe >nul 2>nul
+if errorlevel 1 (
+  echo ERROR: WSL2 is required to run the agent's Bash commands on Windows.
+  goto :fail
+)
 if not exist ".venv-mini-swe\Scripts\python.exe" (
   echo [1/3] Creating Python virtual environment...
   py -3 -m venv ".venv-mini-swe"
