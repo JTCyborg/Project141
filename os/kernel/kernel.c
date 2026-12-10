@@ -2634,11 +2634,11 @@ void _start(void) {
                     ahci_guard_ok = 0;
             }
             if (ahci_marker_ok) {
-                serial_write("AHCI_LBA7_READ_OK bytes=0x200 marker=1\\n");
+                serial_write("AHCI_LBA7_READ_OK bytes=0x200 marker=1\n");
             } else {
                 serial_write("AHCI_LBA7_READ_UNMARKED code=");
                 serial_hex((uint64_t)(uint32_t)(-ahci_read_result));
-                serial_write(" write_test=skipped\\n");
+                serial_write(" write_test=skipped\n");
             }
 
             /*
@@ -2659,16 +2659,16 @@ void _start(void) {
                     if (ahci_probe[j] != write_pattern[j]) matches = 0;
                 }
                 if (matches) {
-                    serial_write("AHCI_LBA8_WRITE_READ_OK bytes=0x200\\n");
+                    serial_write("AHCI_LBA8_WRITE_READ_OK bytes=0x200\n");
                 } else {
                     serial_write("AHCI_LBA8_WRITE_READ_FAILED write_code=");
                     serial_hex((uint64_t)(uint32_t)(-write_result));
                     serial_write(" verify_code=");
                     serial_hex((uint64_t)(uint32_t)(-verify_result));
-                    serial_write("\\n");
+                    serial_write("\n");
                 }
             } else {
-                serial_write("AHCI_WRITE_TEST_SKIPPED reason=no-disposable-image-guard\\n");
+                serial_write("AHCI_WRITE_TEST_SKIPPED reason=no-disposable-image-guard\n");
             }
         } else {
             serial_write("AHCI_INIT_FAILED code=");
