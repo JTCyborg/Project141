@@ -115,3 +115,23 @@ durable audit storage is not implemented.
 Do not expose this development HTTP gateway to an untrusted network. Production
 bootstrap-agent communication will require TLS, device identity, signed
 artifacts and a hardened authorization policy.
+
+
+## Native Ollama tool calling
+
+The authenticated `POST /v1/agent/tools` endpoint enables the OpenAI-compatible
+Ollama tool-calling protocol. Send the normal session credentials and a
+`goal`. The gateway advertises project tools, preserves assistant
+`tool_calls` messages, executes each function, appends `role=tool` results,
+and continues until the model returns a final message.
+
+Available functions: `list_files`, `read_file`, `write_file`,
+`search_files`, and `run_command`. Set
+`PROJECT141_TOOL_WORKSPACE` to the project root before starting the gateway.
+Paths passed to file tools are resolved and rejected if they escape that root.
+The command tool runs a shell in that directory **with the gateway process'
+operating-system permissions**; a shell command can access other host resources.
+Only use this endpoint with a trusted model and trusted authenticated clients.
+Do not expose the gateway to untrusted networks. The current tool-call adapter
+is for OpenAI-compatible APIs (including Ollama); Anthropic and Gemini profiles
+return HTTP 501 until their native tool schemas and result formats are adapted.

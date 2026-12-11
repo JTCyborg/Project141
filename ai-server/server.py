@@ -7,6 +7,11 @@ from threading import Lock
 from contextvars import ContextVar
 from typing import Any
 
+try:
+    from tool_runtime import run_tool_chat, ToolError
+except ImportError:
+    from ai_server.tool_runtime import run_tool_chat, ToolError
+
 HOST = os.environ.get("PROJECT141_BIND", "0.0.0.0")
 PORT = int(os.environ.get("PROJECT141_PORT", "8787"))
 
@@ -1313,6 +1318,23 @@ class Handler(BaseHTTPRequestHandler):
                                      "inventory": inventory, "expires_at": expiry}
                 self.send_json(201, {"session_id": sid, "session_token": token,
                                      "expires_at": expiry, "protocol_version": "1"})
+                return
+            if self.path == "/v1/agent/tools":
+                session = self.authenticate(body)
+                goal = body.get("goal")
+                if not isinstance(goal, str) or not goal.strip() or len(goal) > 8000:
+                    raise ApiError(400, "invalid_goal")
+                selected_profile = _PROVIDER_PROFILES[ACTIVE_PROVIDER_ID.get() or _DEFAULT_PROVIDER_ID]
+                if selected_profile.get("api_type", "openai-compatible") != "openai-compatible":
+                    raise ApiError(501, "tool_calling_requires_openai_compatible_provider")
+                started_at = time.monotonic()
+                result = run_tool_chat(goal.strip(), call_model_provider)
+                elapsed_ms = int((time.monotonic() - started_at) * 1000)
+                print(f"project141-ai-server: TOOL_CHAT_READY device={session['device_id']} "
+                      f"rounds={result['rounds']} calls={len(result['tool_calls'])} "
+                      f"elapsed_ms={elapsed_ms}", flush=True)
+                self.send_json(200, {"protocol_version": "1", "device_id": session["device_id"],
+                    "result": result, "execution_status": "tools_executed"})
                 return
             if self.path == "/v1/agent/plan":
                 session = self.authenticate(body)
