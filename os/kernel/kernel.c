@@ -2453,100 +2453,122 @@ static void ai_workspace_redraw(void) {
     ollama_model_selection_active = 0u;
     ai_connection_screen_clear();
 
+    /* Conversation-first native framebuffer workspace, using live kernel state. */
     const uint64_t s = fb.scale;
-    ai_ui_header("BORIS  /  AGENT WORKSPACE",
-                 "Native Project141 agent  |  framebuffer interface adapter");
-    const uint64_t margin = 24u*s;
-    const uint64_t top = 126u*s;
-    const uint64_t bottom = fb.height - 98u*s;
-    const uint64_t left_w = fb.width * 62u / 100u;
-    const uint64_t right_x = left_w + 36u*s;
-    const uint64_t right_w = fb.width > right_x + margin ?
-                             fb.width - right_x - margin : 0u;
-    const uint64_t panel_h = bottom > top ? bottom-top : 1u;
-    ai_ui_panel(margin, top, left_w-margin-12u*s, panel_h, rgb(49,130,206));
-    ai_ui_panel(right_x, top, right_w, panel_h, rgb(95,210,160));
+    const uint64_t pad = 22u*s;
+    const uint64_t header_h = 78u*s;
+    const uint64_t footer_h = 64u*s;
+    const uint64_t side_w = 286u*s;
+    const uint64_t gap = 14u*s;
+    const uint64_t main_x = pad;
+    const uint64_t main_w = fb.width > side_w + 3u*pad + gap ?
+                            fb.width - side_w - 3u*pad - gap : fb.width - 2u*pad;
+    const uint64_t side_x = main_x + main_w + gap;
+    const uint64_t body_y = header_h;
+    const uint64_t body_h = fb.height > header_h + footer_h + 2u*pad ?
+                            fb.height - header_h - footer_h - 2u*pad : 1u;
+    const uint32_t bg = rgb(12,17,27), panel = rgb(20,29,43);
+    const uint32_t border = rgb(42,57,76), bright = rgb(232,239,248);
+    const uint32_t muted = rgb(143,162,184), cyan = rgb(91,196,220);
+    const uint32_t green = rgb(105,207,151), amber = rgb(236,190,105);
 
-    fb_text(margin+18u*s, top+18u*s, "AGENT SESSION", rgb(235,190,90));
-    fb_text(margin+18u*s, top+52u*s, "PROJECT141", rgb(95,210,160));
-    fb_text(margin+18u*s, top+78u*s,
-            "The native agent is connected to the kernel task queue.",
-            rgb(220,230,242));
-    fb_text(margin+18u*s, top+112u*s, "SESSION ACTIVITY", rgb(170,205,238));
+    fb_fill(0u,0u,fb.width,fb.height,bg);
+    fb_fill(0u,0u,fb.width,header_h,rgb(16,24,37));
+    fb_fill(0u,header_h-2u*s,fb.width,2u*s,border);
+    fb_text(pad,18u*s,"PROJECT141",cyan);
+    fb_text(pad,43u*s,"AGENT WORKSPACE",bright);
+    fb_text(pad+230u*s,43u*s,"native session",muted);
 
     ai_connections_init();
     const struct p141_ai_connection *connection =
         &ai_connections[ai_provider_selected_index];
     const struct p141_ai_provider_definition *definition =
         p141_ai_provider_get((enum p141_ai_provider_id)ai_provider_selected_index);
-    fb_text(margin+18u*s, top+146u*s, "PROVIDER", rgb(135,165,198));
-    fb_text(margin+150u*s, top+146u*s,
-            definition ? definition->name : "NOT SELECTED", rgb(220,230,242));
-    fb_text(margin+18u*s, top+172u*s, "MODEL", rgb(135,165,198));
-    fb_text(margin+150u*s, top+172u*s,
-            connection->model[0] ? connection->model : "SELECT MODEL IN CONNECTIONS",
-            rgb(220,230,242));
-    fb_text(margin+18u*s, top+198u*s, "NETWORK", rgb(135,165,198));
-    fb_text(margin+150u*s, top+198u*s,
-            network_config.configured ? "NETWORK CONFIGURED" : "WAITING FOR DHCP",
-            network_config.configured ? rgb(95,210,160) : rgb(235,190,90));
 
-    fb_text(margin+18u*s, top+246u*s, "TASK PLAN", rgb(170,205,238));
-    if (ai_plan_summary[0]) {
-        fb_text_wrap(margin+18u*s, top+272u*s, ai_plan_summary,
-                     left_w-margin-48u*s, 4u, rgb(220,230,242));
+    /* Main conversation/activity stream */
+    fb_fill(main_x,body_y,main_w,body_h,panel);
+    fb_fill(main_x,body_y,3u*s,body_h,cyan);
+    fb_text(main_x+18u*s,body_y+16u*s,"SESSION",muted);
+    fb_text(main_x+18u*s,body_y+42u*s,"Project141 agent",bright);
+    fb_text(main_x+18u*s,body_y+70u*s,
+            "Live task state from the native agent",muted);
+    uint64_t y=body_y+112u*s;
+    fb_fill(main_x+18u*s,y,main_w-36u*s,1u*s,border);
+    y+=18u*s;
+    fb_text(main_x+18u*s,y,"AGENT PLAN",cyan);
+    y+=28u*s;
+    if(ai_plan_summary[0]) {
+        fb_fill(main_x+12u*s,y-5u*s,3u*s,52u*s,green);
+        fb_text_wrap(main_x+26u*s,y,ai_plan_summary,main_w-58u*s,4u,bright);
+        y+=78u*s;
     } else {
-        fb_text_wrap(margin+18u*s, top+272u*s,
-            "No agent plan has been received yet. Open Connections (F2), "
-            "select a supported provider and model to start the native agent.",
-            left_w-margin-48u*s, 5u, rgb(170,190,210));
+        fb_text_wrap(main_x+18u*s,y,
+            "No plan returned yet. Configure a provider and model with F2, then submit a task from the kernel console.",
+            main_w-36u*s,4u,muted);
+        y+=82u*s;
     }
-
-    fb_text(right_x+18u*s, top+18u*s, "WORKSPACE", rgb(235,190,90));
-    char count_line[96]; uint32_t used=0u; count_line[0]=0;
-    fb_append_text(count_line,sizeof(count_line),&used,"FILES  ");
-    fb_append_u32(count_line,sizeof(count_line),&used,agent_workspace_count());
-    fb_append_text(count_line,sizeof(count_line),&used," / ");
-    fb_append_u32(count_line,sizeof(count_line),&used,AGENT_WORKSPACE_MAX_FILES);
-    fb_text(right_x+18u*s, top+54u*s, count_line, rgb(220,230,242));
-    used=0u; count_line[0]=0;
-    fb_append_text(count_line,sizeof(count_line),&used,"MEMORY  ");
-    fb_append_u32(count_line,sizeof(count_line),&used,agent_workspace_total_size());
-    fb_append_text(count_line,sizeof(count_line),&used," bytes");
-    fb_text(right_x+18u*s, top+78u*s, count_line, rgb(220,230,242));
-    fb_text(right_x+18u*s, top+124u*s, "TASK COUNTS", rgb(170,205,238));
-    const uint32_t states[4] = {
+    fb_fill(main_x+18u*s,y,main_w-36u*s,1u*s,border);
+    y+=18u*s;
+    fb_text(main_x+18u*s,y,"TASK QUEUE",cyan);
+    y+=30u*s;
+    const uint32_t states[4]={
         agent_plan_count_state(AGENT_STEP_READY),
         agent_plan_count_state(AGENT_STEP_CLAIMED),
         agent_plan_count_state(AGENT_STEP_SUCCEEDED),
         agent_plan_count_state(AGENT_STEP_BLOCKED)
     };
-    static const char *labels[4] = {"READY","RUNNING","DONE","BLOCKED"};
-    for (uint32_t i=0u;i<4u;++i) {
-        char row[48]; uint32_t n=0u; row[0]=0;
+    static const char *labels[4]={"Queued","Running","Completed","Blocked"};
+    for(uint32_t i=0u;i<4u;++i) {
+        char row[64]; uint32_t n=0u; row[0]=0;
         fb_append_text(row,sizeof(row),&n,labels[i]);
-        fb_append_text(row,sizeof(row),&n,"  ");
+        fb_append_text(row,sizeof(row),&n,"     ");
         fb_append_u32(row,sizeof(row),&n,states[i]);
-        fb_text(right_x+18u*s, top+(154u+i*24u)*s, row,
-                i==2u?rgb(95,210,160):rgb(220,230,242));
-    }
-    fb_text(right_x+18u*s, top+270u*s, "FILES IN WORKSPACE", rgb(170,205,238));
-    uint64_t file_y=top+296u*s;
-    for(uint32_t i=0u;i<agent_workspace_count() && i<6u;++i) {
-        const struct agent_workspace_file *file=agent_workspace_get(i);
-        if(file) fb_text(right_x+18u*s,file_y+(uint64_t)i*18u*s,
-                         file->path,rgb(220,230,242));
+        fb_text(main_x+22u*s,y,row,i==2u?green:(i==3u?amber:bright));
+        y+=25u*s;
     }
 
-    const uint64_t footer_y=fb.height-76u*s;
-    fb_fill(0u,footer_y,fb.width,76u*s,rgb(15,24,38));
-    fb_text(24u*s,footer_y+14u*s,
-            "F2  CONNECTIONS     F1  KERNEL CONSOLE",
-            rgb(95,210,160));
-    fb_text(24u*s,footer_y+38u*s,
-            "Agent tasks and workspace are native; build/test remain unavailable "
-            "until native process tools exist.",
-            rgb(135,165,198));
+    /* Context and workspace sidebar */
+    if(side_x+side_w<=fb.width-pad) {
+        fb_fill(side_x,body_y,side_w,body_h,panel);
+        fb_fill(side_x,body_y,side_w,3u*s,green);
+        fb_text(side_x+16u*s,body_y+18u*s,"CONNECTION",cyan);
+        fb_text(side_x+16u*s,body_y+48u*s,
+                definition?definition->name:"Not selected",bright);
+        fb_text(side_x+16u*s,body_y+76u*s,"MODEL",muted);
+        fb_text_wrap(side_x+16u*s,body_y+98u*s,
+            connection->model[0]?connection->model:"Not configured",
+            side_w-32u*s,2u,bright);
+        fb_fill(side_x+16u*s,body_y+148u*s,side_w-32u*s,1u*s,border);
+        fb_text(side_x+16u*s,body_y+166u*s,"NETWORK",cyan);
+        fb_text(side_x+16u*s,body_y+192u*s,
+            network_config.configured?"Configured":"Waiting for DHCP",
+            network_config.configured?green:amber);
+        fb_fill(side_x+16u*s,body_y+230u*s,side_w-32u*s,1u*s,border);
+        fb_text(side_x+16u*s,body_y+248u*s,"WORKSPACE",cyan);
+        char line[80]; uint32_t n=0u; line[0]=0;
+        fb_append_text(line,sizeof(line),&n,"Files  ");
+        fb_append_u32(line,sizeof(line),&n,agent_workspace_count());
+        fb_text(side_x+16u*s,body_y+276u*s,line,bright);
+        n=0u; line[0]=0;
+        fb_append_text(line,sizeof(line),&n,"Memory  ");
+        fb_append_u32(line,sizeof(line),&n,agent_workspace_total_size());
+        fb_append_text(line,sizeof(line),&n," bytes");
+        fb_text(side_x+16u*s,body_y+302u*s,line,bright);
+        fb_text(side_x+16u*s,body_y+344u*s,"RECENT FILES",cyan);
+        uint64_t fy=body_y+372u*s;
+        for(uint32_t i=0u;i<agent_workspace_count()&&i<5u;++i) {
+            const struct agent_workspace_file *wf=agent_workspace_get(i);
+            if(wf) fb_text_wrap(side_x+16u*s,fy+(uint64_t)i*24u*s,
+                                wf->path,side_w-32u*s,1u,muted);
+        }
+    }
+
+    const uint64_t footer_y=fb.height-footer_h;
+    fb_fill(0u,footer_y,fb.width,footer_h,rgb(16,24,37));
+    fb_fill(0u,footer_y,fb.width,1u*s,border);
+    fb_text(pad,footer_y+12u*s,"F2  PROVIDERS     F1  KERNEL CONSOLE",cyan);
+    fb_text(pad,footer_y+36u*s,
+        "Native agent state  |  Configure connection before submitting a task",muted);
     fb_agent_refresh();
 }
 
