@@ -1,0 +1,82 @@
+name: Project141 build
+
+on:
+  push:
+    branches:
+      - main
+      - feature/bootstrap-architecture
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-boot-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and emulator tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld make curl xorriso qemu-system-x86 ovmf
+
+      - name: Run native RAM workspace unit tests
+        run: |
+          mkdir -p build/out
+          cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_workspace.c os/agent/workspace.c -o build/out/test_workspace
+          build/out/test_workspace
+          cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_audit.c os/agent/audit.c -o build/out/test_audit
+          build/out/test_audit
+          cc -std=c11 -Wall -Wextra -Werror -Ios/platform tests/test_disk_inventory.c os/platform/disk_inventory.c -o build/out/test_disk_inventory
+          build/out/test_disk_inventory
+          cc -std=c11 -Wall -Wextra -Werror -Ios/storage tests/test_raw_journal.c os/storage/raw_journal.c -o build/out/test_raw_journal
+          build/out/test_raw_journal
+          cc -std=c11 -Wall -Wextra -Werror -Ios/storage -Ios/agent tests/test_audit_journal.c os/storage/raw_journal.c os/storage/audit_journal.c os/agent/audit.c -o build/out/test_audit_journal
+          build/out/test_audit_journal
+          cc -std=c11 -Wall -Wextra -Werror -Ios/agent tests/test_agent_executor.c os/agent/agent.c os/agent/executor.c os/agent/workspace.c os/agent/audit.c -o build/out/test_agent_executor
+          build/out/test_agent_executor
+          cc -std=c11 -Wall -Wextra -Werror -Ios/net tests/test_tcp.c os/net/tcp.c -o build/out/test_tcp
+          build/out/test_tcp
+          cc -std=c11 -Wall -Wextra -Werror -Ios/ai tests/test_ai_provider.c os/ai/provider.c -o build/out/test_ai_provider
+          build/out/test_ai_provider
+
+      - name: Run agent/server API tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Validate gateway and API test sources
+        run: |
+          python3 -m py_compile ai-server/server.py tests/test_agent_api.py
+
+      - name: Build x86-64 kernel and hybrid boot ISO
+        env:
+          PROJECT141_ENABLE_AHCI_WRITE_TEST: "1"
+          PROJECT141_ENABLE_STORAGE_JOURNAL_TEST: "1"
+        run: make
+
+      - name: Verify kernel ELF
+        run: |
+          file build/out/kernel.elf
+          readelf -h build/out/kernel.elf
+          readelf -l build/out/kernel.elf
+
+      - name: Boot test under legacy BIOS and UEFI
+        env:
+          PROJECT141_ENABLE_AHCI_WRITE_TEST: "1"
+          PROJECT141_ENABLE_STORAGE_JOURNAL_TEST: "1"
+        run: bash tests/run-qemu-smoke.sh
+
+      - name: Test VirtIO network and DHCP under QEMU
+        run: bash tests/run-qemu-network-smoke.sh
+
+      - name: Upload boot artifacts and serial logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project141-boot-prototype
+          path: |
+            build/out/kernel.elf
+            build/out/project141.iso
+            build/out/SHA256SUMS
+            build/out/test-logs/*.log

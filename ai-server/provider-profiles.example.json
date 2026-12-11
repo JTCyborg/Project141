@@ -1,0 +1,27 @@
+{
+  "default_profile": "OPENAI",
+  "profiles": {
+    "OPENAI": {
+      "provider_name": "Ollama or another OpenAI-compatible service",
+      "api_type": "openai-compatible",
+      "base_url": "http://192.168.1.133:11434/v1",
+      "model": "qwen3.5:4b",
+      "api_key_env": "PROJECT141_MODEL_API_KEY"
+    },
+    "ANTHROPIC": {
+      "provider_name": "Anthropic",
+      "api_type": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "model": "claude-sonnet-4-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "anthropic_version": "2023-06-01"
+    },
+    "GEMINI": {
+      "provider_name": "Google Gemini",
+      "api_type": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com",
+      "model": "gemini-2.5-pro",
+      "api_key_env": "GEMINI_API_KEY"
+    }
+  }
+}

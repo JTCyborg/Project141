@@ -1,0 +1,14 @@
+build/out/
+build/tools/
+*.o
+*.elf
+*.iso
+*.log
+
+# Local provider configuration may contain private endpoints.
+ai-server/provider.json
+agent/provider.json
+
+# Local Mini-SWE-Agent environment and run traces
+.venv-mini-swe/
+*.trajectory.json
