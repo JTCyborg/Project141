@@ -1155,7 +1155,19 @@ static void keyboard_process_scancode(uint8_t scan) {
     }
     if ((scan & 0x80u) != 0u) return;
 
-    if (scan == 0x3cu) { /* F2: switch between agent workspace and connections */
+    if (scan == 0x3bu) { /* F1: switch between workspace and kernel console */
+        if (ai_workspace_screen_active) {
+            ai_workspace_screen_active = 0u;
+            ai_connection_screen_clear();
+            console_message("KERNEL CONSOLE");
+            console_draw_prompt();
+        } else {
+            ai_workspace_redraw();
+        }
+        return;
+    }
+
+    if (scan == 0x3cu) { /* F2: open provider connections */
         if (ai_provider_selection_active || ai_connection_value_mode ||
             ai_connection_edit_mode) {
             ai_workspace_redraw();
@@ -2529,7 +2541,7 @@ static void ai_workspace_redraw(void) {
     const uint64_t footer_y=fb.height-76u*s;
     fb_fill(0u,footer_y,fb.width,76u*s,rgb(15,24,38));
     fb_text(24u*s,footer_y+14u*s,
-            "F2  CONNECTIONS     F1  AGENT WORKSPACE     ESC  CONSOLE",
+            "F2  CONNECTIONS     F1  KERNEL CONSOLE",
             rgb(95,210,160));
     fb_text(24u*s,footer_y+38u*s,
             "Agent tasks and workspace are native; build/test remain unavailable "
